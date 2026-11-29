@@ -4,17 +4,16 @@ import {
   ArrowSquareOutIcon,
   DotsThreeIcon,
   FilePdfIcon,
-  NotebookIcon,
+  FolderSimpleIcon,
   PaperclipIcon,
-  PencilSimpleIcon,
   QuotesIcon,
-  SquareSplitHorizontalIcon,
+  WarningIcon,
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { Tooltip } from "@/components/ui/tooltip";
-import { pdfNotesPath } from "@/features/editor/lib/pdf-notes";
 import { useI18n } from "@/features/i18n";
 import { type LibraryItem, referenceLinks } from "../lib/library";
+import type { TrackedWork } from "../lib/tracking";
 import { STATUS_DOT } from "./library-row";
 
 type Props = {
@@ -23,12 +22,15 @@ type Props = {
   tag: string | null;
   /** Shortcut label for citing the current row. */
   citeKeys: string;
+  /** Retraction status and citation count from the last check, if any. */
+  tracked?: TrackedWork;
+  /** The collection the list is filtered by, if any. */
+  collection: string | null;
   onOpenFile: (path: string) => void;
-  onOpenBeside: (path: string) => void;
   onCite: (item: LibraryItem) => void;
-  onEditEntry: (item: LibraryItem) => void;
   onAttach: (item: LibraryItem) => void;
   onTag: (tag: string) => void;
+  onCollection: (collection: string) => void;
   onMenu: (item: LibraryItem, x: number, y: number) => void;
 };
 
@@ -52,15 +54,16 @@ export function LibraryDetails({
   item,
   tag,
   citeKeys,
+  tracked,
+  collection,
   onOpenFile,
-  onOpenBeside,
   onCite,
-  onEditEntry,
   onAttach,
   onTag,
+  onCollection,
   onMenu,
 }: Props) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { file } = item;
   const links = referenceLinks(item);
   const published = [item.venue, item.year].filter(Boolean);
@@ -70,6 +73,15 @@ export function LibraryDetails({
       aria-label={t("library.details")}
       className="motion-rise max-h-[46%] flex-shrink-0 overflow-y-auto border-t border-border bg-surface-secondary/40 px-3 py-3"
     >
+      {tracked?.retracted && (
+        <p
+          role="alert"
+          className="mb-2 flex items-start gap-1.5 rounded-md bg-error/10 px-2 py-1.5 text-xs leading-snug text-error"
+        >
+          <WarningIcon aria-hidden="true" className="mt-px size-3.5 flex-shrink-0" />
+          {t("library.retractedNotice")}
+        </p>
+      )}
       <h3 className="font-reading select-text text-[15px] leading-snug text-foreground">
         {item.title || item.key}
       </h3>
@@ -84,8 +96,21 @@ export function LibraryDetails({
           className={`size-2 flex-shrink-0 rounded-full ${STATUS_DOT[item.status]}`}
         />
         <span>{t(`library.status.${item.status}`)}</span>
-        {published.length > 0 && <span className="select-text">· {published.join(" · ")}</span>}
+        {tracked && tracked.citedBy > 0 && (
+          <span>
+            ·{" "}
+            {t("library.citedByCount", {
+              count: new Intl.NumberFormat(locale).format(tracked.citedBy),
+            })}
+          </span>
+        )}
       </p>
+      {/* Venue and year get their own line, so a long venue never wraps behind a separator. */}
+      {published.length > 0 && (
+        <p className="mt-0.5 select-text text-xs leading-relaxed text-muted">
+          {published.join(" · ")}
+        </p>
+      )}
       <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <span className="select-text break-all font-mono text-[11px] text-muted">{item.key}</span>
         {links.map((link) => (
@@ -121,22 +146,33 @@ export function LibraryDetails({
           ))}
         </div>
       )}
+      {item.collections.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {item.collections.map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-label={t("library.filterByCollection", { collection: value })}
+              aria-pressed={collection?.toLowerCase() === value.toLowerCase()}
+              className={`inline-flex max-w-full items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-[11px] transition-colors duration-150 ${
+                collection?.toLowerCase() === value.toLowerCase()
+                  ? "bg-accent-hover text-accent"
+                  : "bg-surface-tertiary text-muted hover:text-foreground"
+              }`}
+              onClick={() => onCollection(value)}
+            >
+              <FolderSimpleIcon aria-hidden="true" className="size-3 flex-shrink-0" />
+              <span className="truncate">{value}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap gap-1.5">
         {file ? (
-          <>
-            <Action onClick={() => onOpenFile(file)}>
-              <FilePdfIcon aria-hidden="true" className="size-3.5" />
-              {t("library.openPdf")}
-            </Action>
-            <Action onClick={() => onOpenBeside(file)}>
-              <SquareSplitHorizontalIcon aria-hidden="true" className="size-3.5" />
-              {t("library.openBeside")}
-            </Action>
-            <Action onClick={() => onOpenBeside(pdfNotesPath(file))}>
-              <NotebookIcon aria-hidden="true" className="size-3.5" />
-              {t("library.openNotes")}
-            </Action>
-          </>
+          <Action onClick={() => onOpenFile(file)}>
+            <FilePdfIcon aria-hidden="true" className="size-3.5" />
+            {t("library.openPdf")}
+          </Action>
         ) : (
           <Action onClick={() => onAttach(item)}>
             <PaperclipIcon aria-hidden="true" className="size-3.5" />
@@ -149,10 +185,6 @@ export function LibraryDetails({
             {t("library.cite")}
           </Action>
         </Tooltip>
-        <Action onClick={() => onEditEntry(item)}>
-          <PencilSimpleIcon aria-hidden="true" className="size-3.5" />
-          {t("library.editBibtex")}
-        </Action>
         <Tooltip label={t("library.moreActions")}>
           <button
             type="button"

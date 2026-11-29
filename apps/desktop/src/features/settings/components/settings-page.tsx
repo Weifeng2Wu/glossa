@@ -40,6 +40,7 @@ import {
 import { type CloudBackupController, CloudBackupSettings } from "@/features/backup";
 import { GitHubAuthSettings, type GitSyncController, GitSyncSettings } from "@/features/git";
 import { useI18n } from "@/features/i18n";
+import { SemanticSearchSettings } from "@/features/library";
 import {
   QUICK_START_STEP_IDS,
   QUICK_START_STEPS,
@@ -52,6 +53,7 @@ import {
 } from "@/features/settings/lib/editor-settings";
 import { THEMES, themeLabel } from "@/features/settings/lib/theme";
 import { useEditorSettings } from "@/features/settings/lib/use-editor-settings";
+import { WritingChecksSettings } from "@/features/writing-checks";
 import { AgentConnectionSettings } from "./agent-connection-settings";
 import { AppUpdateSettings } from "./app-update-settings";
 import { FontSettings } from "./font-settings";
@@ -808,6 +810,12 @@ export function SettingsPage({
                   {matchesSearch(t("layoutParser.title"), t("settings.keywords.layoutParser")) && (
                     <LayoutParserSettings />
                   )}
+                  {matchesSearch(t("writing.title"), t("settings.keywords.writing")) && (
+                    <WritingChecksSettings />
+                  )}
+                  {matchesSearch(t("library.semantic.title"), t("settings.keywords.semantic")) && (
+                    <SemanticSearchSettings />
+                  )}
                   {matchesSearch(
                     t("settings.categories.translation"),
                     t("settings.keywords.translation"),
@@ -978,6 +986,10 @@ export function SettingsPage({
                     <div data-settings-section="layout">
                       <LayoutParserSettings />
                     </div>
+
+                    <WritingChecksSettings />
+
+                    <SemanticSearchSettings />
 
                     <SectionCard title={t("settings.display.title")}>
                       {fontRows}

@@ -252,14 +252,12 @@ pub async fn git_status(dir: String) -> Result<GitStatus, String> {
 #[tauri::command]
 pub async fn git_log(dir: String, limit: Option<i32>) -> Result<Vec<GitLogEntry>, String> {
     let limit = limit.unwrap_or(20);
-    let format = "%H%n%h%n%s%n%an%n%ci%n---";
-
     let output = match run_git(
         &dir,
         &[
             "log",
             &format!("-{}", limit),
-            &format!("--format={}", format),
+            &format!("--format={}", LOG_FORMAT),
         ],
     )
     .await
@@ -269,6 +267,12 @@ pub async fn git_log(dir: String, limit: Option<i32>) -> Result<Vec<GitLogEntry>
         Err(e) => return Err(e),
     };
 
+    Ok(parse_log(&output))
+}
+
+const LOG_FORMAT: &str = "%H%n%h%n%s%n%an%n%ci%n---";
+
+fn parse_log(output: &str) -> Vec<GitLogEntry> {
     let mut entries = Vec::new();
     for part in output.split("---\n").filter(|s| !s.is_empty()) {
         let lines: Vec<&str> = part.trim().lines().collect();
@@ -282,8 +286,46 @@ pub async fn git_log(dir: String, limit: Option<i32>) -> Result<Vec<GitLogEntry>
             });
         }
     }
+    entries
+}
 
-    Ok(entries)
+/// A project-relative path git can take after `--` or in `rev:path`.
+fn repository_path(file: &str) -> Result<String, String> {
+    let path = file.replace('\\', "/");
+    let valid = !path.is_empty()
+        && !path.starts_with('/')
+        && !path.starts_with('-')
+        && !path.contains(':')
+        && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..");
+    if valid { Ok(path) } else { Err("Invalid file path.".into()) }
+}
+
+fn valid_revision(revision: &str) -> bool {
+    (7..=40).contains(&revision.len()) && revision.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// Commits that changed one file, newest first, following renames.
+#[tauri::command]
+pub async fn git_file_history(dir: String, file: String, limit: Option<i32>) -> Result<Vec<GitLogEntry>, String> {
+    let path = repository_path(&file)?;
+    let limit = format!("-{}", limit.unwrap_or(50).clamp(1, 200));
+    let format = format!("--format={LOG_FORMAT}");
+    match run_git(&dir, &["log", &limit, "--follow", &format, "--", &path]).await {
+        Ok(output) => Ok(parse_log(&output)),
+        Err(e) if e.contains("does not have any commits") => Ok(Vec::new()),
+        Err(e) => Err(e),
+    }
+}
+
+/// A file's content at a commit.
+#[tauri::command]
+pub async fn git_show_file(dir: String, revision: String, file: String) -> Result<String, String> {
+    if !valid_revision(&revision) {
+        return Err("Invalid revision.".into());
+    }
+    let path = repository_path(&file)?;
+    // `./` makes the path relative to the project, which may sit inside a larger repository.
+    run_git(&dir, &["show", &format!("{revision}:./{path}")]).await
 }
 
 #[tauri::command]
@@ -1380,6 +1422,16 @@ pub async fn gh_create_repo(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn file_history_arguments_are_validated() {
+        assert_eq!(super::repository_path("drafts\\paper.md").unwrap(), "drafts/paper.md");
+        for bad in ["", "/etc/passwd", "../x", "a/../b", "-x", "HEAD:secret", "a//b"] {
+            assert!(super::repository_path(bad).is_err(), "{bad}");
+        }
+        assert!(super::valid_revision("1a2b3c4"));
+        assert!(!super::valid_revision("HEAD") && !super::valid_revision("1a2b3c4~1"));
+    }
+
     use super::*;
 
     #[tokio::test]

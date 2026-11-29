@@ -3,6 +3,7 @@
 import {
   ArrowSquareOutIcon,
   ArrowsHorizontalIcon,
+  CropIcon,
   HighlighterIcon,
   ListIcon,
   MagnifyingGlassIcon,
@@ -36,6 +37,7 @@ import { shortcutLabel } from "@/features/settings";
 import { readTranslationConfig, type TranslationConfig } from "@/features/translation";
 import { appStorage } from "@/lib/storage/app-storage";
 import type { PdfExcerpt } from "@/types/editor-selection";
+import { type CaptureRect, canvasRegion } from "../lib/pdf-capture";
 import { PdfGeometryClient, type PdfPaintAnnotation } from "../lib/pdf-geometry";
 import { pdfNavigationPoint } from "../lib/pdf-navigation";
 import {
@@ -67,6 +69,7 @@ import { PdfColorPicker } from "./pdf-color-picker";
 import { PdfFindBar } from "./pdf-find-bar";
 import { PdfOutlinePanel, usePdfOutline } from "./pdf-outline";
 import { PdfPageNavigation } from "./pdf-page-navigation";
+import { PdfRegionCapture } from "./pdf-region-capture";
 import { PdfSearchLayer } from "./pdf-search-layer";
 import { PdfSelectionPreview } from "./pdf-selection-preview";
 import { PdfSelectionToolbar } from "./pdf-selection-toolbar";
@@ -96,6 +99,8 @@ type Props = {
   onQuote?: (excerpt: PdfExcerpt) => void;
   /** Attach the selected passage to the agent chat. The action is hidden when absent. */
   onAddToAgent?: (excerpt: PdfExcerpt) => void;
+  /** A region of a page was captured as a PNG. The capture tool is hidden when absent. */
+  onCapture?: (capture: { png: Uint8Array; page: number }) => void;
 };
 type Selection = { annotations: PdfAnnotation[]; anchor: PdfToolbarAnchor };
 type NotePopup = {
@@ -117,8 +122,10 @@ export function PdfViewer({
   refreshKey = 0,
   onQuote,
   onAddToAgent,
+  onCapture,
 }: Props) {
   const { t } = useI18n();
+  const [capturing, setCapturing] = useState(false);
   const notes = usePdfNotes(projectPath, pdfPath);
   const source = usePdfSource(projectPath, pdfPath);
   const [numPages, setNumPages] = useState(0);
@@ -428,6 +435,31 @@ export function PdfViewer({
   }
 
   /** The live selection came to rest, changed, or went away: keep its actions in step. */
+  async function captureRegion(page: number, rect: CaptureRect, element: HTMLElement) {
+    setCapturing(false);
+    const canvas = element.querySelector("canvas");
+    if (!canvas || !onCapture) return;
+    const region = canvasRegion(rect, element.getBoundingClientRect(), canvas);
+    const crop = document.createElement("canvas");
+    crop.width = region.width;
+    crop.height = region.height;
+    crop
+      .getContext("2d")
+      ?.drawImage(
+        canvas,
+        region.x,
+        region.y,
+        region.width,
+        region.height,
+        0,
+        0,
+        region.width,
+        region.height,
+      );
+    const blob = await new Promise<Blob | null>((resolve) => crop.toBlob(resolve, "image/png"));
+    if (blob) onCapture({ png: new Uint8Array(await blob.arrayBuffer()), page });
+  }
+
   function handleSelectionSettled(pages: PdfSelectionPage[], error?: unknown) {
     const root = rootRef.current;
     if (!pages.length && error === undefined) {
@@ -611,7 +643,10 @@ export function PdfViewer({
       action();
     };
     if (key === "Escape") {
+      if (capturing) setCapturing(false);
       if (selected) window.getSelection()?.removeAllRanges();
+    } else if (key === "c" && onCapture) {
+      run(() => setCapturing((on) => !on));
     } else if (key === "/") {
       if (pdfDocument) run(openFind);
     } else if (key === "+" || key === "=") run(() => zoomBy(0.25));
@@ -827,6 +862,20 @@ export function PdfViewer({
               <ArrowsHorizontalIcon aria-hidden="true" className="size-4" />
             </button>
           </Tooltip>
+          {onCapture && (
+            <Tooltip label={t("pdfReading.capture")} keys="C">
+              <button
+                type="button"
+                className="toolbar-icon-button"
+                aria-pressed={capturing}
+                aria-label={t("pdfReading.capture")}
+                aria-keyshortcuts="C"
+                onClick={() => setCapturing((on) => !on)}
+              >
+                <CropIcon aria-hidden="true" className="size-4" />
+              </button>
+            </Tooltip>
+          )}
         </div>
       </div>
       {search.open && (
@@ -951,6 +1000,12 @@ export function PdfViewer({
               <PdfAnnotationLayer
                 annotations={annotationsByPage.get(pageNumber) ?? EMPTY_ANNOTATIONS}
               />
+              {capturing && (
+                <PdfRegionCapture
+                  page={pageNumber}
+                  onCapture={(page, rect, element) => void captureRegion(page, rect, element)}
+                />
+              )}
               {(annotationsByPage.get(pageNumber) ?? EMPTY_ANNOTATIONS).map((annotation) => {
                 const first = annotation.rects[0];
                 return (
@@ -1001,6 +1056,15 @@ export function PdfViewer({
         </Document>
       </div>
       <PdfSelectionPreview pages={liveSelection.pages} />
+      {capturing && (
+        <p
+          role="status"
+          className="motion-fade pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 rounded-md border border-border bg-background px-3 py-1 text-xs text-foreground shadow-lg"
+          style={{ top: toolbarHeight + 8 }}
+        >
+          {t("pdfReading.captureHint")}
+        </p>
+      )}
       {selected && !popup && !translation && (
         <PdfSelectionToolbar
           key={selected.annotations[0]?.id}

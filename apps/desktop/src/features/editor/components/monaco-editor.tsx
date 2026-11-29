@@ -22,6 +22,7 @@ import {
   resolveEditorFontFamily,
   useKeyboardShortcuts,
 } from "@/features/settings";
+import { useWritingChecks } from "@/features/writing-checks";
 import type { EditorSelection } from "@/types/editor-selection";
 import { clearActiveEditor, reportCursor, setActiveEditor } from "../lib/active-editor";
 import { type BibliographyEntry, missingCitations } from "../lib/bibliography";
@@ -29,6 +30,7 @@ import { unclosedEnvironment, wrapEdit } from "../lib/latex-editing";
 import { bindBibliography } from "../monaco/citation-completion";
 import { registerMarkdownLanguage } from "../monaco/markdown";
 import { monacoShortcut } from "../monaco/shortcut-keybinding";
+import { registerTypstLanguage } from "../monaco/typst";
 import { EditorSkeleton } from "./editor-skeleton";
 
 export type MonacoEditorActions = {
@@ -63,6 +65,7 @@ function detectLanguage(lang: string): string {
     tex: "latex",
     latex: "latex",
     bib: "bibtex",
+    typ: "typst",
     js: "javascript",
     ts: "typescript",
     jsx: "javascript",
@@ -406,6 +409,8 @@ export const MonacoEditor = memo(function MonacoEditor({
     };
   }, [bibliography, editorReady, t]);
 
+  useWritingChecks(editorRef.current, monacoRef.current, editorReady);
+
   const handleEditorDidMount: OnMount = useCallback((editor, monaco) => {
     editorRef.current = editor;
     monacoRef.current = monaco;
@@ -435,6 +440,7 @@ export const MonacoEditor = memo(function MonacoEditor({
     defineEditorThemes(monaco);
     registerLaTeXLanguage(monaco);
     registerMarkdownLanguage(monaco);
+    registerTypstLanguage(monaco);
 
     const activeEditor = {
       language: () => editor.getModel()?.getLanguageId() ?? "",
@@ -477,7 +483,9 @@ export const MonacoEditor = memo(function MonacoEditor({
       insert: (text, point) => {
         const model = instance.getModel();
         if (!model || instance.getOption(monaco.editor.EditorOption.readOnly)) return false;
-        const dropPosition = point ? instance.getTargetAtClientPoint(point.x, point.y)?.position : null;
+        const dropPosition = point
+          ? instance.getTargetAtClientPoint(point.x, point.y)?.position
+          : null;
         const lastLine = model.getLineCount();
         const lastColumn = model.getLineMaxColumn(lastLine);
         const range = dropPosition
@@ -575,6 +583,7 @@ export const MonacoEditor = memo(function MonacoEditor({
     defineEditorThemes(monaco);
     registerLaTeXLanguage(monaco);
     registerMarkdownLanguage(monaco);
+    registerTypstLanguage(monaco);
   }, []);
 
   useEffect(() => {

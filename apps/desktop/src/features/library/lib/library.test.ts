@@ -4,6 +4,9 @@ import {
   buildLibrary,
   citationText,
   type LibraryItem,
+  libraryCollections,
+  literatureNote,
+  literatureNotePath,
   nextReadingStatus,
   parseSortOrder,
   quotationText,
@@ -12,6 +15,7 @@ import {
   searchLibrary,
   shortAuthors,
   sortLibrary,
+  toggleCollection,
 } from "./library";
 
 const refs = `
@@ -23,6 +27,7 @@ const refs = `
   eprint = {1706.03762},
   archiveprefix = {arXiv},
   keywords = {transformers; nlp},
+  groups = {Thesis, Reading group},
   readstatus = {skimmed},
   file = {:papers/Attention.pdf:PDF},
 }
@@ -86,8 +91,8 @@ describe("buildLibrary", () => {
   });
 
   it("searches across fields and filters by status", () => {
-    const keys = (query: string, status: Parameters<typeof searchLibrary>[2] = "all") =>
-      searchLibrary(library.items, query, status).map((item) => item.key);
+    const keys = (query: string, status: "all" | "read" = "all") =>
+      searchLibrary(library.items, { query, status }).map((item) => item.key);
     expect(keys("vaswani NEURIPS")).toEqual(["vaswani2017attention"]);
     expect(keys("nlp")).toEqual(["vaswani2017attention"]);
     expect(keys("", "read")).toEqual(["lecun2015deep"]);
@@ -96,11 +101,40 @@ describe("buildLibrary", () => {
 
   it("filters by an exact tag, ignoring case and accents", () => {
     const keys = (tag: string | null, query = "") =>
-      searchLibrary(library.items, query, "all", tag).map((item) => item.key);
+      searchLibrary(library.items, { query, status: "all", tag }).map((item) => item.key);
     expect(keys("NLP")).toEqual(["vaswani2017attention"]);
     expect(keys("nl")).toEqual([]);
     expect(keys("nlp", "lecun")).toEqual([]);
     expect(keys(null)).toHaveLength(library.items.length);
+  });
+
+  it("understands field terms and year ranges", () => {
+    const keys = (query: string) =>
+      searchLibrary(library.items, { query, status: "all" }).map((item) => item.key);
+    expect(keys("author:lecun")).toEqual(["lecun2015deep"]);
+    expect(keys("year:2016-")).toEqual(["vaswani2017attention"]);
+    expect(keys("year:-2016 deep")).toEqual(["lecun2015deep"]);
+    expect(keys("venue:neurips attention")).toEqual(["vaswani2017attention"]);
+    expect(keys("doi:10.1038")).toEqual(["lecun2015deep"]);
+    // Unknown prefixes are ordinary words.
+    expect(keys("http:x")).toEqual([]);
+  });
+
+  it("filters by collection and falls back to full text for free terms", () => {
+    const [first] = library.items;
+    expect(first?.collections).toEqual(["Thesis", "Reading group"]);
+    expect(libraryCollections(library.items)).toEqual(["Reading group", "Thesis"]);
+    const filter = { query: "", status: "all" as const, collection: "thesis" };
+    expect(searchLibrary(library.items, filter).map((item) => item.key)).toEqual([
+      "vaswani2017attention",
+    ]);
+    const inPdf = (item: LibraryItem, terms: readonly string[]) =>
+      item.key === "lecun2015deep" && terms.every((term) => "backpropagation".includes(term));
+    const found = searchLibrary(library.items, { query: "backprop", status: "all" }, inPdf);
+    expect(found.map((item) => item.key)).toEqual(["lecun2015deep"]);
+    if (!first) throw new Error("fixture");
+    expect(toggleCollection(first, "THESIS")).toBe("Reading group");
+    expect(toggleCollection(first, "Survey")).toBe("Thesis, Reading group, Survey");
   });
 
   it("abbreviates author lists", () => {
@@ -204,6 +238,42 @@ describe("readingDigest", () => {
     expect(digest).toBe(
       "# Digest\n\n## Attention Is All You Need\n\n`vaswani2017attention` · Vaswani et al., 2017\n\n" +
         "[[papers/attention.pdf]]\n\n> earlier\n> — p. 2\n\nMy **comment**\n\n> later\n> line\n> — p. 5\n",
+    );
+  });
+});
+
+describe("literatureNote", () => {
+  const [item] = buildLibrary([["references.bib", refs]], paths).items;
+  const annotation = { id: "1", kind: "highlight" as const, fingerprint: "f", rects: [] };
+  const annotations = [
+    { ...annotation, page: 7, quote: "second", note: "" },
+    { ...annotation, page: 3, quote: "first", note: "Why it matters" },
+  ];
+
+  it("cites every passage with its page under front matter", () => {
+    if (!item) throw new Error("fixture");
+    expect(literatureNotePath(item)).toBe("notes/vaswani2017attention.md");
+    const note = literatureNote(item, annotations, "Highlights");
+    expect(note).toContain(
+      'title: "Attention Is All You Need"\nauthors: ["Ashish Vaswani","Noam Shazeer"]',
+    );
+    expect(note).toContain("[@vaswani2017attention] · [[papers/attention.pdf]]");
+    expect(note.indexOf("> first\n> [@vaswani2017attention, p. 3]\n\nWhy it matters")).toBeLessThan(
+      note.indexOf("> second\n> [@vaswani2017attention, p. 7]"),
+    );
+  });
+
+  it("regenerates only the passages and keeps the reader's own writing", () => {
+    if (!item) throw new Error("fixture");
+    const first = literatureNote(item, annotations.slice(0, 1), "Highlights");
+    const edited = `${first.replace("# Attention", "My summary.\n\n# Attention")}\nMy conclusion.\n`;
+    const regenerated = literatureNote(item, annotations, "Highlights", edited);
+    expect(regenerated).toContain("My summary.");
+    expect(regenerated).toContain("My conclusion.");
+    expect(regenerated).toContain("p. 3]");
+    expect(regenerated.match(/glossa-annotations -->/g)).toHaveLength(2);
+    expect(literatureNote(item, annotations, "Highlights", "# Mine\n")).toMatch(
+      /^# Mine\n\n<!-- glossa-annotations -->/,
     );
   });
 });

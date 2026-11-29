@@ -16,8 +16,10 @@ export function DocumentEditor({
   backlinks,
   onBacklinkClick,
   onWikiLinkClick,
+  onExport,
   ...props
 }: ComponentProps<typeof MonacoEditor> & {
+  onExport?: () => void;
   filePath: string;
   projectPath: string;
   backlinks?: string[];
@@ -64,6 +66,7 @@ export function DocumentEditor({
       backlinks={backlinks}
       onBacklinkClick={onBacklinkClick}
       onWikiLinkClick={onWikiLinkClick}
+      onExport={onExport}
       filePath={filePath}
       projectPath={projectPath}
     />

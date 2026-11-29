@@ -71,6 +71,6 @@ describe("syntax palette", () => {
     expect(rule("reference.latex")?.foreground).toBe("4f46e5");
     expect(rule("keyword.latex")?.foreground).not.toBe("0f172a");
     // Scoped to the manuscript languages, so code keeps its own palette.
-    expect(rules.every(({ token }) => /\.(latex|bib|md)$/.test(token))).toBe(true);
+    expect(rules.every(({ token }) => /\.(latex|typst|bib|md)$/.test(token))).toBe(true);
   });
 });

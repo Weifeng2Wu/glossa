@@ -22,6 +22,8 @@ export type LibraryItem = {
   arxiv: string;
   url: string;
   tags: string[];
+  /** Collections the entry is filed in: the JabRef-compatible `groups` field. */
+  collections: string[];
   status: ReadingStatus;
   /** Project-relative path of the `.bib` file that defines the entry. */
   source: string;
@@ -65,6 +67,17 @@ function linkedFile(value: string, source: string, paths: ReadonlyMap<string, st
   return undefined;
 }
 
+function list(value: string | undefined): string[] {
+  return [
+    ...new Set(
+      (value ?? "")
+        .split(/[,;]/)
+        .map((entry) => entry.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
 /**
  * Builds the library from the project's bibliography. Entries come from `.bib` sources;
  * Project PDFs that no entry links to are reported as `unlinked`.
@@ -95,10 +108,8 @@ export function buildLibrary(
         doi: (fields.doi ?? "").trim(),
         arxiv: eprint.trim(),
         url: (fields.url ?? "").trim(),
-        tags: (fields.keywords ?? "")
-          .split(/[,;]/)
-          .map((tag) => tag.trim())
-          .filter(Boolean),
+        tags: list(fields.keywords),
+        collections: list(fields.groups),
         status: readingStatus(fields.readstatus),
         source,
         file,
@@ -121,25 +132,108 @@ export function shortAuthors(item: LibraryItem): string {
   return item.authors.length > 1 ? `${family} et al.` : family;
 }
 
-const normalize = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+export const normalize = (text: string) =>
+  text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 
-/** Entries matching every search term, the reading status and, when given, the exact tag. */
+/** What the list is narrowed to. Saved searches store exactly this. */
+export type LibraryFilter = {
+  query: string;
+  status: ReadingStatus | "all";
+  tag?: string | null;
+  collection?: string | null;
+};
+
+export const EMPTY_FILTER: LibraryFilter = {
+  query: "",
+  status: "all",
+  tag: null,
+  collection: null,
+};
+
+const FIELD_TERMS = ["author", "title", "venue", "year", "tag", "key", "doi"] as const;
+type FieldTerm = (typeof FIELD_TERMS)[number];
+
+/** Splits a query into free terms and `field:value` terms such as `author:hinton`. */
+export function parseQuery(query: string) {
+  const free: string[] = [];
+  const fields: { field: FieldTerm; value: string }[] = [];
+  for (const token of normalize(query).split(/\s+/).filter(Boolean)) {
+    const [, name, value] = /^([a-z]+):(.+)$/.exec(token) ?? [];
+    const field = FIELD_TERMS.find((candidate) => candidate === name);
+    if (field && value) fields.push({ field, value });
+    else free.push(token);
+  }
+  return { free, fields };
+}
+
+function matchesYear(year: string, value: string) {
+  const number = Number.parseInt(year, 10);
+  const range = /^(\d{4})?-(\d{4})?$/.exec(value);
+  if (!range) return year === value;
+  if (!Number.isFinite(number)) return false;
+  const [, from, to] = range;
+  return (!from || number >= Number(from)) && (!to || number <= Number(to));
+}
+
+function matchesField(item: LibraryItem, field: FieldTerm, value: string) {
+  if (field === "year") return matchesYear(item.year, value);
+  const text = {
+    author: item.authors.join(" "),
+    title: item.title,
+    venue: item.venue,
+    tag: item.tags.join(" "),
+    key: item.key,
+    doi: item.doi,
+  }[field];
+  return normalize(text).includes(value);
+}
+
+/**
+ * Entries matching the filter. Every free term must appear in the entry's metadata, or —
+ * when `fullText` is given — in the text of its PDF. `field:value` terms always refer to
+ * metadata; `year:` also takes ranges such as `2018-2020` or `2018-`.
+ */
 export function searchLibrary(
   items: readonly LibraryItem[],
-  query: string,
-  status: ReadingStatus | "all",
-  tag?: string | null,
+  filter: LibraryFilter,
+  fullText?: (item: LibraryItem, terms: readonly string[]) => boolean,
 ): LibraryItem[] {
-  const terms = normalize(query).split(/\s+/).filter(Boolean);
-  const wanted = tag ? normalize(tag) : "";
+  const { free, fields } = parseQuery(filter.query);
+  const tag = filter.tag ? normalize(filter.tag) : "";
+  const collection = filter.collection ? normalize(filter.collection) : "";
   return items.filter((item) => {
-    if (status !== "all" && item.status !== status) return false;
-    if (wanted && !item.tags.some((value) => normalize(value) === wanted)) return false;
+    if (filter.status !== "all" && item.status !== filter.status) return false;
+    if (tag && !item.tags.some((value) => normalize(value) === tag)) return false;
+    if (collection && !item.collections.some((value) => normalize(value) === collection))
+      return false;
+    if (!fields.every(({ field, value }) => matchesField(item, field, value))) return false;
     const searchable = normalize(
       [item.key, item.title, item.authors.join(" "), item.year, item.venue, ...item.tags].join(" "),
     );
-    return terms.every((term) => searchable.includes(term));
+    return (
+      free.every((term) => searchable.includes(term)) ||
+      (free.length > 0 && !!fullText?.(item, free))
+    );
   });
+}
+
+/** Every collection in use, alphabetically. */
+export function libraryCollections(items: readonly LibraryItem[]): string[] {
+  const byName = new Map<string, string>();
+  for (const item of items)
+    for (const name of item.collections)
+      if (!byName.has(normalize(name))) byName.set(normalize(name), name);
+  return [...byName.values()].sort(new Intl.Collator(undefined, { sensitivity: "base" }).compare);
+}
+
+/** The `groups` value after adding or removing one collection. */
+export function toggleCollection(item: LibraryItem, name: string): string {
+  const wanted = normalize(name.trim());
+  const present = item.collections.some((value) => normalize(value) === wanted);
+  const next = present
+    ? item.collections.filter((value) => normalize(value) !== wanted)
+    : [...item.collections, name.trim()];
+  return next.join(", ");
 }
 
 export const LIBRARY_SORT_ORDERS = ["added", "year", "author", "title"] as const;
@@ -257,4 +351,66 @@ export function readingDigest(
       return `## ${item.title || item.key}\n\n\`${item.key}\`${byline ? ` · ${byline}` : ""}${link}\n\n${notes.join("\n\n")}`;
     });
   return `# ${title}\n\n${sections.join("\n\n")}\n`;
+}
+
+export const LITERATURE_NOTES_DIRECTORY = "notes";
+const NOTE_START = "<!-- glossa-annotations -->";
+const NOTE_END = "<!-- /glossa-annotations -->";
+
+export function literatureNotePath(item: Pick<LibraryItem, "key">): string {
+  const name = item.key.replace(/[^\p{L}\p{N}_.-]+/gu, "-").replace(/^[.-]+/, "") || "note";
+  return `${LITERATURE_NOTES_DIRECTORY}/${name}.md`;
+}
+
+/** The generated part of a literature note: each passage with a citation that keeps its page. */
+function annotationBlock(
+  item: LibraryItem,
+  annotations: readonly PdfAnnotation[],
+  heading: string,
+) {
+  const passages = [...annotations]
+    .sort((first, second) => first.page - second.page)
+    .map((annotation) =>
+      [
+        `${quoted(annotation.quote)}\n> [@${item.key}, p. ${annotation.page}]`,
+        annotation.note.trim(),
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    );
+  return `${NOTE_START}\n## ${heading}\n\n${passages.join("\n\n")}\n${NOTE_END}`;
+}
+
+/**
+ * A Markdown literature note for one paper: YAML front matter, a citation, a wiki link to the
+ * PDF, and its highlights cited with page numbers. Regenerating replaces only the marked
+ * passage block, so anything written around it survives.
+ */
+export function literatureNote(
+  item: LibraryItem,
+  annotations: readonly PdfAnnotation[],
+  heading: string,
+  existing?: string,
+): string {
+  const block = annotationBlock(item, annotations, heading);
+  if (existing !== undefined) {
+    const start = existing.indexOf(NOTE_START);
+    const end = existing.indexOf(NOTE_END, start);
+    if (start >= 0 && end > start)
+      return existing.slice(0, start) + block + existing.slice(end + NOTE_END.length);
+    return `${existing.trimEnd()}\n\n${block}\n`;
+  }
+  const fields: [string, string | string[]][] = [
+    ["title", item.title],
+    ["authors", item.authors],
+    ["year", item.year],
+    ["venue", item.venue],
+    ["citekey", item.key],
+    ["doi", item.doi],
+  ];
+  const front = fields
+    .filter(([, value]) => value.length)
+    .map(([name, value]) => `${name}: ${JSON.stringify(value)}`);
+  const link = item.file ? ` · [[${slashes(item.file)}]]` : "";
+  return `---\n${front.join("\n")}\n---\n\n# ${item.title || item.key}\n\n[@${item.key}]${link}\n\n${block}\n`;
 }

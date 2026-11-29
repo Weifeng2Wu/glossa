@@ -3,9 +3,11 @@
 import {
   CodeIcon,
   ColumnsIcon,
+  ExportIcon,
   EyeIcon,
   LinkSimpleIcon,
   NoteIcon,
+  QuotesIcon,
   TranslateIcon,
 } from "@phosphor-icons/react";
 import { convertFileSrc, isTauri } from "@tauri-apps/api/core";
@@ -18,12 +20,15 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
+import { useCitationPreview } from "@/features/export";
 import { useI18n } from "@/features/i18n";
+import { shortcutLabel, useKeyboardShortcuts } from "@/features/settings";
 import {
   readTranslationConfig,
   TRANSLATION_STORAGE,
@@ -50,8 +55,11 @@ export function DraftEditor({
   backlinks = [],
   onBacklinkClick,
   onWikiLinkClick,
+  onExport,
   ...props
 }: ComponentProps<typeof MonacoEditor> & {
+  /** Opens the export dialog for this draft. The button is hidden without it. */
+  onExport?: () => void;
   filePath: string;
   projectPath: string;
   backlinks?: string[];
@@ -59,8 +67,10 @@ export function DraftEditor({
   onWikiLinkClick?: (target: string, kind?: MarkdownLinkKind) => void;
 }) {
   const { t } = useI18n();
+  const { bindings: shortcuts } = useKeyboardShortcuts();
   const { toast } = useToast();
   const [mode, setMode] = useState<ViewMode>("split");
+  const [formatCitations, setFormatCitations] = useState(true);
   const indicatorId = `draft-view-${useId()}`;
   const reducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLElement>(null);
@@ -147,6 +157,24 @@ export function DraftEditor({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [clearPreviewSelection, previewSelection, startTranslation, translation]);
 
+  const bibliographies = useMemo(
+    () => [...new Set((props.bibliography ?? []).map((entry) => entry.source))],
+    [props.bibliography],
+  );
+  const citationPreview = useCitationPreview({
+    projectPath,
+    bibliographies,
+    revision: useMemo(
+      () =>
+        (props.bibliography ?? [])
+          .map((entry) => `${entry.key}|${entry.title}|${entry.author}|${entry.year}`)
+          .join("\n"),
+      [props.bibliography],
+    ),
+    markdown: content,
+    enabled: formatCitations && mode !== "source",
+  });
+
   const insertDroppedImage = useCallback((snippet: string, point?: { x: number; y: number }) => {
     if (editorActionsRef.current?.insert(snippet, point)) return;
     const current = contentRef.current;
@@ -186,7 +214,7 @@ export function DraftEditor({
   return (
     <section
       ref={containerRef}
-      data-markdown-image-drop={!props.readOnly && Boolean(projectPath) ? "true" : undefined}
+      data-markdown-image-drop={!props.readOnly && projectPath ? "true" : undefined}
       onDragEnterCapture={imageDrop.onDragEnterCapture}
       onDragOverCapture={imageDrop.onDragOverCapture}
       onDragLeaveCapture={imageDrop.onDragLeaveCapture}
@@ -196,6 +224,36 @@ export function DraftEditor({
     >
       <div className="flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
         <span className="section-label truncate">{t("markdown.draft")}</span>
+        <Tooltip label={t("markdown.formatCitations")}>
+          <button
+            type="button"
+            className={`ml-auto flex h-6 w-8 shrink-0 items-center justify-center rounded transition-colors duration-100 focus-visible:outline-2 focus-visible:outline-accent ${
+              formatCitations
+                ? "bg-accent-hover text-accent"
+                : "text-muted hover:bg-surface-secondary hover:text-foreground"
+            }`}
+            aria-label={t("markdown.formatCitations")}
+            aria-pressed={formatCitations}
+            onClick={() => setFormatCitations((on) => !on)}
+          >
+            <QuotesIcon className="size-4" aria-hidden="true" />
+          </button>
+        </Tooltip>
+        {onExport && (
+          <Tooltip
+            label={t("export.title")}
+            keys={shortcutLabel(shortcuts.exportManuscript) || undefined}
+          >
+            <button
+              type="button"
+              className="flex h-6 w-8 shrink-0 items-center justify-center rounded text-muted transition-colors duration-100 hover:bg-surface-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"
+              aria-label={t("export.title")}
+              onClick={onExport}
+            >
+              <ExportIcon className="size-4" aria-hidden="true" />
+            </button>
+          </Tooltip>
+        )}
         <fieldset
           aria-label={t("markdown.viewMode")}
           className="flex shrink-0 rounded-md bg-surface-secondary p-0.5"
@@ -257,9 +315,25 @@ export function DraftEditor({
                   resolveImage={resolveImage}
                   onWikiLinkClick={onWikiLinkClick}
                   revealLine={props.goToLine}
+                  transformText={citationPreview.transform}
                 />
               ) : (
                 <p className="mx-auto max-w-[72ch] text-sm text-muted">{t("markdown.empty")}</p>
+              )}
+              {citationPreview.bibliography.length > 0 && (
+                <section
+                  aria-label={t("export.references")}
+                  className="markdown-document font-reading mt-8 border-t border-border pt-4"
+                >
+                  <h2 className="mb-3 text-xl font-semibold">{t("export.references")}</h2>
+                  <ol className="space-y-1.5 text-sm">
+                    {citationPreview.bibliography.map((entry) => (
+                      <li key={entry} className="pl-6 -indent-6 select-text">
+                        {entry}
+                      </li>
+                    ))}
+                  </ol>
+                </section>
               )}
             </article>
           </section>

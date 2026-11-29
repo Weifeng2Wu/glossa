@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useToast } from "@/components/ui/toast";
+import { citedKeys, parseBibliographyRecords } from "@/features/editor/lib/bibliography";
 import { parsePdfNotes } from "@/features/editor/lib/pdf-notes";
 import { useI18n } from "@/features/i18n";
 import { appStorage } from "@/lib/storage/app-storage";
@@ -9,23 +10,39 @@ import type { FileNode } from "@/types/files";
 import type { PdfMetadata } from "@/types/papers";
 import {
   addReference,
+  appendReferences,
+  attachmentPath,
   identifyPdf,
   importPdf,
   type ProjectFiles,
+  planImport,
+  readIfExists,
+  readImportFile,
   readPdfHints,
   removeReference,
+  replaceMetadata,
   updateReference,
 } from "./actions";
 import type { PaperMetadata } from "./bibtex";
+import { clearFullTextCache, containsAll, pdfFullText, snippet } from "./fulltext";
+import { type HealthReport, libraryHealth } from "./health";
+import { parseImport } from "./import-formats";
 import {
+  bibliographyTarget,
   buildLibrary,
   DIGEST_PATH,
   filePaths,
+  LITERATURE_NOTES_DIRECTORY,
   type Library,
   type LibraryItem,
+  literatureNote,
+  literatureNotePath,
   readingDigest,
 } from "./library";
 import { pdfFilenameHints } from "./metadata";
+import { embed, paperText, paperVectors, rankBySimilarity, storedEmbedding } from "./semantic";
+import { checkLibrary, storedTracking, storeTracking, type TrackingReport } from "./tracking";
+import { fetchZotero, mergeZotero, storeZotero, type ZoteroConfig } from "./zotero";
 
 export type NewReference = { metadata: PaperMetadata } | { bibtex: string };
 /** A request to add a reference by hand, optionally for a PDF already in the project. */
@@ -101,6 +118,13 @@ export function useLibrary({
   const [progress, setProgress] = useState<{ session: typeof session; label: string } | null>(null);
   const busy = progress?.session === session ? progress.label : "";
   const [manualAdd, setManualAdd] = useState<ManualAdd | null>(null);
+  /** Indexed PDF text by project path, for full-text search. */
+  const [fullText, setFullText] = useState<{
+    session: typeof session;
+    texts: ReadonlyMap<string, string>;
+  } | null>(null);
+  const texts = fullText?.session === session ? fullText.texts : null;
+  const [tracking, setTracking] = useState<TrackingReport | null>(null);
   const paths = useMemo(() => filePaths(files), [files]);
   const sources = useMemo(
     () => currentBibliographies(bibliographies, session.written),
@@ -118,6 +142,7 @@ export function useLibrary({
   useEffect(() => {
     active.current = session;
     setManualAdd(null);
+    setTracking(session.projectPath ? storedTracking(session.projectPath) : null);
     return () => {
       if (active.current === session) active.current = null;
     };
@@ -360,6 +385,213 @@ export function useLibrary({
     return path;
   }, [run, readFile, snapshot, toast, t]);
 
+  /** Imports another reference manager's export (BibTeX, RIS, CSL JSON, MEDLINE) and its PDFs. */
+  const importBibliography = useCallback(
+    (sourcePath: string) =>
+      run(t("library.importingReferences"), async (project) => {
+        const references = parseImport(await readImportFile(sourcePath), sourcePath);
+        const { fresh, duplicates } = planImport(snapshot().library.items, references);
+        const withFiles = [];
+        for (const [index, reference] of fresh.entries()) {
+          if (active.current !== session) return;
+          let file: string | undefined;
+          for (const attachment of reference.attachments) {
+            setProgress({
+              session,
+              label: t("library.importingAttachments", { current: index + 1, total: fresh.length }),
+            });
+            file = await importPdf(
+              project.projectPath,
+              attachmentPath(sourcePath, attachment),
+            ).catch(() => undefined);
+            if (file) break;
+          }
+          withFiles.push({ ...reference, file });
+        }
+        const { library, sources } = snapshot();
+        const added = await appendReferences(project, library.items, sources.keys(), withFiles);
+        if (active.current !== session) return;
+        toast(
+          t("library.importedReferences", { count: added.length, duplicates }),
+          added.length ? "success" : "info",
+        );
+      }),
+    [run, snapshot, session, toast, t],
+  );
+
+  /** Writes (or refreshes) the paper's literature note and resolves to its path. */
+  const writeLiteratureNote = useCallback(
+    async (item: LibraryItem): Promise<string | null> => {
+      const path = literatureNotePath(item);
+      const done = await run(t("library.writingNote"), async (project) => {
+        const sidecar = item.notes ? await readFile(item.notes).catch(() => null) : null;
+        const annotations = sidecar ? parsePdfNotes(sidecar).annotations : [];
+        const existing = await readIfExists(project, path);
+        await project.writeFile(
+          path,
+          literatureNote(item, annotations, t("library.noteHighlights"), existing),
+        );
+      });
+      return done ? path : null;
+    },
+    [run, readFile, t],
+  );
+
+  /**
+   * Indexes the text of every linked PDF for full-text search. Texts are cached on this
+   * device, so only new PDFs are read; `rebuild` drops the cache first.
+   */
+  const indexFullText = useCallback(
+    (rebuild = false) =>
+      run(t("library.indexing", { current: 0, total: 0 }), async (project) => {
+        if (rebuild) await clearFullTextCache(project.projectPath);
+        const files = [...new Set(snapshot().library.items.flatMap((item) => item.file ?? []))];
+        const indexed = new Map<string, string>();
+        for (const [index, path] of files.entries()) {
+          if (active.current !== session) return;
+          setProgress({
+            session,
+            label: t("library.indexing", { current: index + 1, total: files.length }),
+          });
+          const text = await pdfFullText(project.projectPath, path).catch(() => "");
+          if (text) indexed.set(path, text);
+        }
+        if (active.current === session) setFullText({ session, texts: indexed });
+      }),
+    [run, snapshot, session, t],
+  );
+
+  const fullTextMatch = useCallback(
+    (item: LibraryItem, terms: readonly string[]) =>
+      !!item.file && containsAll(texts?.get(item.file), terms),
+    [texts],
+  );
+
+  const fullTextSnippet = useCallback(
+    (item: LibraryItem, terms: readonly string[]) =>
+      item.file ? snippet(texts?.get(item.file), terms) : "",
+    [texts],
+  );
+
+  /** Checks every entry for retraction and refreshes citation counts. */
+  const checkTracking = useCallback(
+    () =>
+      run(t("library.checking", { current: 0, total: 0 }), async () => {
+        const report = await checkLibrary(snapshot().library.items, (done, total) =>
+          setProgress({ session, label: t("library.checking", { current: done, total }) }),
+        );
+        if (active.current !== session || !session.projectPath) return;
+        storeTracking(session.projectPath, report);
+        setTracking(report);
+        const retracted = Object.values(report.works).filter((work) => work.retracted).length;
+        toast(
+          retracted
+            ? t("library.retractedFound", { count: retracted })
+            : t("library.noRetractions"),
+          retracted ? "error" : "success",
+        );
+      }),
+    [run, snapshot, session, toast, t],
+  );
+
+  /**
+   * Checks the library: entries no manuscript cites, missing required fields and duplicates.
+   * Manuscripts are the project's `.tex` and Markdown files, except notes the app writes.
+   */
+  const checkHealth = useCallback(async (): Promise<HealthReport | null> => {
+    let report: HealthReport | null = null;
+    await run(t("library.health.checking"), async () => {
+      const manuscripts = latest.current.paths.filter(
+        (path) =>
+          /\.(tex|md|markdown)$/i.test(path) &&
+          !/\.pdf\.notes\.md$/i.test(path) &&
+          !path.startsWith(`${LITERATURE_NOTES_DIRECTORY}/`) &&
+          path !== DIGEST_PATH,
+      );
+      const texts = await Promise.all(
+        manuscripts.map(
+          async (path) => [path, (await readFile(path).catch(() => null)) ?? ""] as const,
+        ),
+      );
+      const everything = texts.some(([, text]) => /\\nocite\{\*\}/.test(text));
+      const cited = new Set(
+        texts.flatMap(([path, text]) =>
+          citedKeys(text, /\.tex$/i.test(path) ? "latex" : "markdown").map(({ key }) => key),
+        ),
+      );
+      const { sources, library } = snapshot();
+      const records = new Map(
+        [...sources.values()].flatMap((text) =>
+          parseBibliographyRecords(text).map((record) => [record.key, record] as const),
+        ),
+      );
+      report = libraryHealth(
+        library.items,
+        records,
+        manuscripts.length ? (everything ? "all" : cited) : null,
+      );
+    });
+    return report;
+  }, [run, readFile, snapshot, t]);
+
+  /** Replaces a preprint's data with its published version, keeping the reader's fields. */
+  const replaceVersion = useCallback(
+    (item: LibraryItem, metadata: PaperMetadata) =>
+      run(t("library.saving"), (project) => replaceMetadata(project, item, metadata)),
+    [run, t],
+  );
+
+  /**
+   * Pulls what changed in Zotero since the last pull into the project bibliographies.
+   * Zotero is the source of bibliographic data; the reader's own fields are kept.
+   */
+  const syncZotero = useCallback(
+    (config: ZoteroConfig) =>
+      run(t("library.zotero.syncing", { current: 0, total: 0 }), async (project) => {
+        const pulled = await fetchZotero(config, (done, total) =>
+          setProgress({ session, label: t("library.zotero.syncing", { current: done, total }) }),
+        );
+        if (active.current !== session) return;
+        const { sources } = snapshot();
+        const merged = mergeZotero(sources, bibliographyTarget(sources.keys()), pulled.references);
+        for (const [path, text] of merged.texts) await project.writeFile(path, text);
+        storeZotero(project.projectPath, { ...config, version: pulled.version });
+        toast(
+          t("library.zotero.synced", { added: merged.added, updated: merged.updated }),
+          "success",
+        );
+      }),
+    [run, snapshot, session, toast, t],
+  );
+
+  /**
+   * Papers ranked by meaning rather than words, using the embeddings service from Settings.
+   * Indexed PDF text, when there is any, enriches each paper's description.
+   */
+  const semanticSearch = useCallback(
+    async (query: string): Promise<{ key: string; score: number }[] | null> => {
+      const config = storedEmbedding();
+      if (!config) {
+        toast(t("library.semantic.notConfigured"), "info");
+        return null;
+      }
+      let ranked: { key: string; score: number }[] | null = null;
+      await run(t("library.semantic.indexing", { current: 0, total: 0 }), async () => {
+        const papers = snapshot().library.items.map((item) => ({
+          key: item.key,
+          text: paperText(item, item.file ? texts?.get(item.file) : undefined),
+        }));
+        const vectors = await paperVectors(config, papers, (done, total) =>
+          setProgress({ session, label: t("library.semantic.indexing", { current: done, total }) }),
+        );
+        const [vector] = await embed(config, [query]);
+        ranked = vector ? rankBySimilarity(vector, vectors) : [];
+      });
+      return ranked;
+    },
+    [run, snapshot, session, texts, toast, t],
+  );
+
   return {
     library,
     pdfMetadata,
@@ -373,6 +605,18 @@ export function useLibrary({
     remove,
     attach,
     writeDigest,
+    importBibliography,
+    writeLiteratureNote,
+    fullTextIndexed: texts !== null,
+    indexFullText,
+    fullTextMatch,
+    fullTextSnippet,
+    tracking,
+    checkTracking,
+    checkHealth,
+    replaceWith: replaceVersion,
+    syncZotero,
+    semanticSearch,
   };
 }
 

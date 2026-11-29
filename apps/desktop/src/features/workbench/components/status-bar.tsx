@@ -23,8 +23,11 @@ type Props = {
   compile: CompileState;
   /** The text document being written. */
   document: { words: number | null; citations: number; missing: number } | null;
+  /** Words written today and the goal, for the manuscript being written. */
+  progress?: { written: number; goal?: number; words: number } | null;
   unsaved: boolean;
   onOpenGit: () => void;
+  onOpenProgress?: () => void;
   onOpenOutline: () => void;
   /** Shows where the citations are: the library, or the first missing one. */
   onOpenCitations: () => void;
@@ -67,8 +70,10 @@ export function StatusBar({
   backup,
   compile,
   document,
+  progress,
   unsaved,
   onOpenGit,
+  onOpenProgress,
   onOpenOutline,
   onOpenCitations,
   onCompile,
@@ -159,6 +164,24 @@ export function StatusBar({
         {document && document.citations > 0 && (
           <Segment hint={t("workbench.status.citationsHint")} onClick={onOpenCitations}>
             {t("workbench.status.citations", { count: document.citations })}
+          </Segment>
+        )}
+        {progress && (progress.written !== 0 || !!progress.goal) && (
+          <Segment hint={t("workbench.status.progressHint")} onClick={onOpenProgress}>
+            {[
+              progress.written !== 0
+                ? t("workbench.status.today", {
+                    count: `${progress.written > 0 ? "+" : ""}${number.format(progress.written)}`,
+                  })
+                : "",
+              progress.goal
+                ? t("workbench.status.goal", {
+                    percent: Math.min(999, Math.round((progress.words / progress.goal) * 100)),
+                  })
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </Segment>
         )}
         {document && document.words !== null && (

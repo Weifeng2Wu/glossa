@@ -132,6 +132,7 @@ import { ContextMenu, type ContextMenuItem } from "@/components/ui/context-menu"
 import { InputDialog } from "@/components/ui/input-dialog";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/features/i18n";
+import { STATUS_DOT } from "@/features/library";
 import { shortcutLabel } from "@/features/settings";
 import { nestPdfNotes } from "@/features/workspace/lib/pdf-notes-tree";
 import { fileDisplayName, fileType, visualDocumentKind } from "@/lib/file-types";
@@ -159,6 +160,11 @@ type Props = {
   onRefresh?: () => void;
   /** Extra context-menu entries for a node, shown before the built-in ones. */
   contextMenuItems?: (node: FileNode) => ContextMenuItem[];
+  /**
+   * The folder imported papers are kept in. It starts collapsed and shows how many papers
+   * it holds, since the library is where they are read and managed.
+   */
+  paperDirectory?: string;
 };
 
 interface ContextMenuState {
@@ -383,6 +389,8 @@ interface FileTreeContextValue {
   selectedFile?: string;
   pdfMetadata?: ReadonlyMap<string, PdfMetadata>;
   highlightedFile?: string | null;
+  /** The papers folder and how many recognised papers it holds. */
+  papers?: { path: string; count: number };
   onContextMenu?: (e: React.MouseEvent, node: FileNode, parentPath: string) => void;
   onFileSelect?: (path: string) => void;
   // Mouse-based drag-and-drop
@@ -416,6 +424,7 @@ function NodeRenderer({ node, style }: NodeRendererProps<ArboristFileNode>) {
     selectedFile,
     pdfMetadata,
     highlightedFile,
+    papers,
     onContextMenu,
     onFileSelect,
     dragState,
@@ -438,6 +447,7 @@ function NodeRenderer({ node, style }: NodeRendererProps<ArboristFileNode>) {
         paper.title,
         paper.authors.join(", "),
         [paper.year, paper.venue].filter(Boolean).join(" · "),
+        paper.status ? t(`library.status.${paper.status}`) : "",
         node.data.name,
       ]
         .filter(Boolean)
@@ -543,6 +553,17 @@ function NodeRenderer({ node, style }: NodeRendererProps<ArboristFileNode>) {
       <span className="truncate" title={tooltip}>
         {label}
       </span>
+      {paper?.status && (
+        <span
+          aria-hidden="true"
+          className={`size-1.5 flex-shrink-0 rounded-full ${STATUS_DOT[paper.status]}`}
+        />
+      )}
+      {isDirectory && papers?.path === node.data.path && papers.count > 0 && (
+        <span className="ml-auto flex-shrink-0 pr-2 text-[11px] tabular-nums text-muted-foreground">
+          {t("files.paperCount", { count: papers.count })}
+        </span>
+      )}
     </div>
   );
 }
@@ -591,6 +612,7 @@ function FileTreeInner({
   contextMenuItems,
   projectPath,
   onRefresh,
+  paperDirectory,
 }: Props) {
   const { t } = useI18n();
   const { toast } = useToast();
@@ -1387,11 +1409,22 @@ function FileTreeInner({
     [dialog, fileOperations, closeDialog, onFileSelect, t, toast],
   );
 
+  const papers = useMemo(() => {
+    if (!paperDirectory || !pdfMetadata) return undefined;
+    const prefix = `${paperDirectory}/`;
+    const count = [...pdfMetadata.keys()].filter((path) => path.startsWith(prefix)).length;
+    return { path: paperDirectory, count };
+  }, [paperDirectory, pdfMetadata]);
+  const initialOpenState = useMemo(
+    () => (paperDirectory ? { [paperDirectory]: false } : undefined),
+    [paperDirectory],
+  );
   const ctxValue = useMemo<FileTreeContextValue>(
     () => ({
       selectedFile,
       pdfMetadata,
       highlightedFile,
+      papers,
       onContextMenu: handleContextMenu,
       onFileSelect,
       dragState,
@@ -1401,6 +1434,7 @@ function FileTreeInner({
       selectedFile,
       pdfMetadata,
       highlightedFile,
+      papers,
       handleContextMenu,
       onFileSelect,
       dragState,
@@ -1431,6 +1465,7 @@ function FileTreeInner({
               rowHeight={28}
               indent={12}
               openByDefault={true}
+              initialOpenState={initialOpenState}
               disableDrag={true}
               disableDrop={true}
               disableEdit={true}

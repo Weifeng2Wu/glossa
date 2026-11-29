@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { Tooltip } from "./tooltip";
 
 /** The first row of a sidebar panel: its title, and its actions on the right. */
@@ -18,7 +18,8 @@ type ActionProps = {
   label: string;
   /** Keyboard shortcut, already formatted for the platform. */
   keys?: string;
-  onClick: () => void;
+  /** Receives the click, e.g. to place a menu below the button. */
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   disabled?: boolean;
   /** For toggles: whether the option is on. */
   pressed?: boolean;

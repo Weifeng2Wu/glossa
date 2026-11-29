@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Spinner } from "@/components/ui/spinner";
+import { useModalDialog } from "@/components/ui/use-modal-dialog";
 import { useI18n } from "@/features/i18n";
 import { lookupIdentifier } from "../lib/actions";
 import { EMPTY_METADATA, type PaperMetadata } from "../lib/bibtex";
@@ -33,14 +34,8 @@ export function AddReferenceDialog({ initialQuery = "", onAdd, onClose }: Props)
   const candidates = search.state === "done" ? search.candidates : [];
   const candidateId = (index: number) => `${listId}-${index}`;
 
-  useEffect(() => {
-    inputRef.current?.focus();
-    const close = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [onClose]);
+  // Enter stays with the field, which looks up or adds the highlighted candidate.
+  const panelRef = useModalDialog<HTMLDivElement>({ onCancel: onClose, initialFocus: inputRef });
 
   const submit = async () => {
     if (!identifier || search.state === "loading") return;
@@ -58,12 +53,7 @@ export function AddReferenceDialog({ initialQuery = "", onAdd, onClose }: Props)
   };
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center">
       <button
         type="button"
         tabIndex={-1}
@@ -71,7 +61,13 @@ export function AddReferenceDialog({ initialQuery = "", onAdd, onClose }: Props)
         className="absolute inset-0 cursor-default bg-black/45"
         onClick={onClose}
       />
-      <div className="motion-pop relative z-10 mx-4 flex max-h-[80vh] w-full max-w-lg flex-col rounded-lg border border-border bg-background text-foreground shadow-2xl">
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="motion-pop relative z-10 mx-4 flex max-h-[80vh] w-full max-w-2xl flex-col rounded-lg border border-border bg-background text-foreground shadow-2xl"
+      >
         <div className="border-b border-border px-5 py-4">
           <h3 id={titleId} className="text-sm font-medium">
             {t("library.addTitle")}

@@ -120,6 +120,47 @@ describe("online lookup", () => {
     });
   });
 
+  it("falls back to OpenAlex for DOIs Crossref does not know and to PubMed for PMIDs", async () => {
+    const openalex = JSON.stringify({
+      results: [
+        {
+          id: "https://openalex.org/W9",
+          doi: "https://doi.org/10.5281/zenodo.1",
+          title: "Dataset",
+        },
+      ],
+    });
+    mock.invoke.mockImplementation(async (_command, { source }) => {
+      if (source === "crossref-doi") throw "LIBRARY_NOT_FOUND";
+      return source === "openalex-doi" ? openalex : "";
+    });
+    expect((await lookupIdentifier({ kind: "doi", value: "10.5281/zenodo.1" }))[0]?.title).toBe(
+      "Dataset",
+    );
+    await lookupIdentifier({ kind: "pmid", value: "123" });
+    expect(mock.invoke).toHaveBeenLastCalledWith("library_lookup", {
+      source: "pubmed-id",
+      query: "123",
+    });
+  });
+
+  it("merges title candidates from every service without duplicates", async () => {
+    const work = {
+      id: "https://openalex.org/W1",
+      doi: "https://doi.org/10.1/a",
+      title: "Same Paper",
+    };
+    mock.invoke.mockImplementation(async (_command, { source }) => {
+      if (source === "crossref-title")
+        return JSON.stringify({ message: { items: [{ title: ["Same Paper"], DOI: "10.1/A" }] } });
+      if (source === "openalex-title") return JSON.stringify({ results: [work] });
+      if (source === "semanticscholar-title") throw "LIBRARY_RATE_LIMITED";
+      return "<feed/>";
+    });
+    const found = await lookupIdentifier({ kind: "title", value: "same paper" });
+    expect(found).toHaveLength(1);
+  });
+
   it("treats a missing record as no result but reports network failures", async () => {
     mock.invoke.mockRejectedValueOnce("LIBRARY_NOT_FOUND");
     expect(await lookupIdentifier({ kind: "doi", value: "10.1/x" })).toEqual([]);

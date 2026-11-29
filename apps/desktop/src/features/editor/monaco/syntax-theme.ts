@@ -141,7 +141,7 @@ type Rule = editor.ITokenThemeRule;
 
 /**
  * Token rules for the manuscript languages. Token names end in the language (`.latex`,
- * `.bib`, `.md`), so these never recolour code in other languages.
+ * `.typst`, `.bib`, `.md`), so these never recolour code in other languages.
  */
 export function syntaxRules(palette: SyntaxPalette): Rule[] {
   const colors = syntaxColors(palette);
@@ -166,6 +166,20 @@ export function syntaxRules(palette: SyntaxPalette): Rule[] {
     text("heading.latex", "bold"),
     text("strong.latex", "bold"),
     text("emphasis.latex", "italic"),
+
+    // Typst (`typst.ts`)
+    rule("comment.typst", colors.comment, "italic"),
+    rule("keyword.typst", colors.command, "bold"),
+    rule("name.typst", colors.command),
+    rule("reference.typst", colors.reference),
+    rule("math.typst", colors.math),
+    rule("delimiter.typst", colors.quiet),
+    rule("attribute.typst", colors.secondary),
+    rule("verbatim.typst", colors.secondary),
+    rule("escape.typst", colors.secondary),
+    text("heading.typst", "bold"),
+    text("strong.typst", "bold"),
+    text("emphasis.typst", "italic"),
 
     // BibTeX (`bibtex-grammar.ts`)
     rule("comment.bib", colors.comment, "italic"),

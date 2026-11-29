@@ -17,6 +17,7 @@ const LANGUAGES: Record<string, string> = {
   sty: "latex",
   cls: "latex",
   bib: "bibtex",
+  typ: "typst",
   js: "javascript",
   jsx: "javascript",
   ts: "typescript",

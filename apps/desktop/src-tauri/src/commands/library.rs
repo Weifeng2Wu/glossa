@@ -7,7 +7,17 @@ use std::time::Duration;
 const PAPERS_DIRECTORY: &str = "papers";
 const PDF_LIMIT: u64 = 128 * 1024 * 1024;
 const RESPONSE_LIMIT: usize = 2 * 1024 * 1024;
-const LOOKUP_HOSTS: [&str; 2] = ["api.crossref.org", "export.arxiv.org"];
+const IMPORT_LIMIT: u64 = 32 * 1024 * 1024;
+const IMPORT_EXTENSIONS: [&str; 5] = ["bib", "ris", "json", "nbib", "txt"];
+const LOOKUP_HOSTS: [&str; 5] = [
+    "api.crossref.org",
+    "export.arxiv.org",
+    "api.openalex.org",
+    "api.semanticscholar.org",
+    "eutils.ncbi.nlm.nih.gov",
+];
+/// Fields requested from OpenAlex; everything the library reads and nothing more.
+const OPENALEX_FIELDS: &str = "id,doi,title,display_name,publication_year,type,authorships,primary_location,biblio,ids,cited_by_count,is_retracted,referenced_works_count";
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -135,10 +145,60 @@ pub async fn library_import_pdf(
         .map_err(|error| error.to_string())?
 }
 
+fn openalex(params: &[(&str, &str)]) -> Result<url::Url, url::ParseError> {
+    let mut all = vec![("select", OPENALEX_FIELDS)];
+    all.extend_from_slice(params);
+    url::Url::parse_with_params("https://api.openalex.org/works", &all)
+}
+
+/// An OpenAlex work id such as `W2741809807`.
+fn openalex_id(query: &str) -> Result<&str, String> {
+    let valid = query.len() <= 20
+        && query.starts_with('W')
+        && query.len() > 1
+        && query[1..].bytes().all(|byte| byte.is_ascii_digit());
+    if valid { Ok(query) } else { Err("LIBRARY_INVALID_QUERY".into()) }
+}
+
+/// A Semantic Scholar paper id such as `DOI:10.1/x`, `arXiv:1706.03762` or `PMID:123`.
+fn semantic_scholar_id(query: &str) -> Result<&str, String> {
+    let valid = ["DOI:", "arXiv:", "PMID:"].iter().any(|prefix| {
+        query.strip_prefix(prefix).is_some_and(|rest| !rest.is_empty() && !rest.contains(char::is_whitespace))
+    });
+    if valid { Ok(query) } else { Err("LIBRARY_INVALID_QUERY".into()) }
+}
+
+fn semantic_scholar_paper(id: &str, tail: &[&str], fields: &str, limit: Option<&str>) -> Result<url::Url, String> {
+    let mut url = url::Url::parse("https://api.semanticscholar.org/graph/v1/paper")
+        .map_err(|error| error.to_string())?;
+    {
+        let mut segments = url.path_segments_mut().map_err(|_| "LIBRARY_INVALID_QUERY".to_string())?;
+        segments.push(semantic_scholar_id(id)?);
+        segments.extend(tail);
+    }
+    url.query_pairs_mut().append_pair("fields", fields);
+    if let Some(limit) = limit {
+        url.query_pairs_mut().append_pair("limit", limit);
+    }
+    Ok(url)
+}
+
+/// A DOI that cannot break out of an OpenAlex filter value.
+fn filter_doi(doi: &str) -> Result<&str, String> {
+    let doi = doi.trim();
+    if doi.starts_with("10.") && !doi.contains([',', '|', ' ']) {
+        Ok(doi)
+    } else {
+        Err("LIBRARY_INVALID_QUERY".into())
+    }
+}
+
 /// Builds the request for a fixed public metadata service; callers never supply a URL.
 fn lookup_url(source: &str, query: &str) -> Result<url::Url, String> {
     let query = query.trim();
-    if query.is_empty() || query.len() > 512 || query.chars().any(char::is_control) {
+    // Batched DOI lists are the only long queries.
+    let limit = if source == "openalex-dois" { 4096 } else { 512 };
+    if query.is_empty() || query.len() > limit || query.chars().any(char::is_control) {
         return Err("LIBRARY_INVALID_QUERY".into());
     }
     let url = match source {
@@ -165,6 +225,82 @@ fn lookup_url(source: &str, query: &str) -> Result<url::Url, String> {
                 &[("search_query", phrase.as_str()), ("max_results", "5")],
             )
         }
+        // An arXiv search expression, such as `cat:cs.CL AND abs:retrieval`, newest first.
+        "arxiv-recent" => url::Url::parse_with_params(
+            "https://export.arxiv.org/api/query",
+            &[
+                ("search_query", query),
+                ("sortBy", "submittedDate"),
+                ("sortOrder", "descending"),
+                ("max_results", "25"),
+            ],
+        ),
+        "openalex-doi" => {
+            let filter = format!("doi:{}", filter_doi(query)?);
+            openalex(&[("filter", filter.as_str()), ("per-page", "1")])
+        }
+        // Up to 50 DOIs joined by `|`, for citation counts and retraction status.
+        "openalex-dois" => {
+            let dois = query.split('|').map(filter_doi).collect::<Result<Vec<_>, _>>()?;
+            if dois.len() > 50 {
+                return Err("LIBRARY_INVALID_QUERY".into());
+            }
+            let filter = format!("doi:{}", dois.join("|"));
+            openalex(&[("filter", filter.as_str()), ("per-page", "50")])
+        }
+        "openalex-title" => openalex(&[("search", query), ("per-page", "5")]),
+        "openalex-recent" => openalex(&[
+            ("search", query),
+            ("sort", "publication_date:desc"),
+            ("per-page", "25"),
+        ]),
+        "openalex-references" => {
+            let filter = format!("cited_by:{}", openalex_id(query)?);
+            openalex(&[("filter", filter.as_str()), ("per-page", "50")])
+        }
+        "openalex-citations" => {
+            let filter = format!("cites:{}", openalex_id(query)?);
+            openalex(&[
+                ("filter", filter.as_str()),
+                ("sort", "cited_by_count:desc"),
+                ("per-page", "50"),
+            ])
+        }
+        "semanticscholar-title" => url::Url::parse_with_params(
+            "https://api.semanticscholar.org/graph/v1/paper/search",
+            &[
+                ("query", query),
+                ("limit", "5"),
+                ("fields", "title,authors,year,venue,externalIds,journal,publicationTypes"),
+            ],
+        ),
+        // One paper, with where it was finally published.
+        "semanticscholar-paper" => {
+            return semantic_scholar_paper(
+                query,
+                &[],
+                "title,authors,year,venue,externalIds,journal,publicationTypes",
+                None,
+            )
+        }
+        // Papers citing this one, with the sentences that cite it.
+        "semanticscholar-citations" => {
+            return semantic_scholar_paper(
+                query,
+                &["citations"],
+                "contexts,intents,title,year,authors,venue,externalIds",
+                Some("100"),
+            )
+        }
+        "pubmed-id" => {
+            if query.len() > 12 || !query.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err("LIBRARY_INVALID_QUERY".into());
+            }
+            url::Url::parse_with_params(
+                "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi",
+                &[("db", "pubmed"), ("id", query), ("retmode", "json")],
+            )
+        }
         _ => return Err("LIBRARY_INVALID_QUERY".into()),
     };
     url.map_err(|error| error.to_string())
@@ -177,7 +313,7 @@ fn trusted_lookup_url(url: &url::Url) -> bool {
             .is_some_and(|host| LOOKUP_HOSTS.contains(&host))
 }
 
-/// Fetches bibliographic metadata from Crossref or arXiv and returns the raw response body.
+/// Fetches bibliographic metadata from a fixed public service and returns the raw response body.
 #[tauri::command]
 pub async fn library_lookup(source: String, query: String) -> Result<String, String> {
     let url = lookup_url(&source, &query)?;
@@ -201,6 +337,9 @@ pub async fn library_lookup(source: String, query: String) -> Result<String, Str
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Err("LIBRARY_NOT_FOUND".into());
     }
+    if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err("LIBRARY_RATE_LIMITED".into());
+    }
     if !response.status().is_success() {
         return Err("LIBRARY_LOOKUP_FAILED".into());
     }
@@ -218,6 +357,28 @@ pub async fn library_lookup(source: String, query: String) -> Result<String, Str
     String::from_utf8(body).map_err(|_| "LIBRARY_LOOKUP_FAILED".to_string())
 }
 
+/// Reads a bibliography export (BibTeX, RIS, CSL JSON, MEDLINE) the user picked anywhere on disk.
+#[tauri::command]
+pub async fn library_read_import(source_path: String) -> Result<String, String> {
+    let path = tokio::fs::canonicalize(&source_path)
+        .await
+        .map_err(|_| "LIBRARY_SOURCE_UNAVAILABLE".to_string())?;
+    let allowed = path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| {
+        IMPORT_EXTENSIONS.iter().any(|allowed| extension.eq_ignore_ascii_case(allowed))
+    });
+    let metadata = tokio::fs::metadata(&path)
+        .await
+        .map_err(|_| "LIBRARY_SOURCE_UNAVAILABLE".to_string())?;
+    if !allowed || !metadata.is_file() || metadata.len() > IMPORT_LIMIT {
+        return Err("LIBRARY_INVALID_IMPORT".into());
+    }
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|_| "LIBRARY_SOURCE_UNAVAILABLE".to_string())?;
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+    String::from_utf8(bytes.to_vec()).map_err(|_| "LIBRARY_INVALID_IMPORT".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,6 +393,48 @@ mod tests {
         assert!(lookup_url("https://example.com", "x").is_err());
         assert!(lookup_url("crossref-title", "").is_err());
         assert!(!trusted_lookup_url(&url::Url::parse("http://api.crossref.org/").unwrap()));
+    }
+
+    #[test]
+    fn new_sources_validate_their_queries() {
+        let references = lookup_url("openalex-references", "W2741809807").unwrap();
+        assert_eq!(references.host_str(), Some("api.openalex.org"));
+        assert!(references.query().unwrap().contains("filter=cited_by%3AW2741809807"));
+        assert!(lookup_url("openalex-citations", "W12&x=1").is_err());
+        assert!(lookup_url("openalex-doi", "10.1/a,is_retracted:true").is_err());
+        let batch = lookup_url("openalex-dois", "10.1/a|10.2/b").unwrap();
+        assert!(batch.query().unwrap().contains("doi%3A10.1%2Fa%7C10.2%2Fb"));
+        let many = vec!["10.1/a"; 51].join("|");
+        assert!(lookup_url("openalex-dois", &many).is_err());
+        assert!(lookup_url("pubmed-id", "31452104").is_ok());
+        assert!(lookup_url("pubmed-id", "3145a").is_err());
+        let paper = lookup_url("semanticscholar-paper", "DOI:10.1038/nature14539").unwrap();
+        assert_eq!(
+            paper.as_str(),
+            "https://api.semanticscholar.org/graph/v1/paper/DOI:10.1038%2Fnature14539?fields=title%2Cauthors%2Cyear%2Cvenue%2CexternalIds%2Cjournal%2CpublicationTypes"
+        );
+        let citations = lookup_url("semanticscholar-citations", "arXiv:1706.03762").unwrap();
+        assert!(citations.path().ends_with("/arXiv:1706.03762/citations"));
+        assert!(lookup_url("semanticscholar-paper", "1706.03762").is_err());
+        assert!(lookup_url("semanticscholar-paper", "DOI:10.1/a b").is_err());
+        for source in ["semanticscholar-title", "arxiv-recent", "openalex-title"] {
+            assert!(trusted_lookup_url(&lookup_url(source, "graph neural networks").unwrap()));
+        }
+    }
+
+    #[tokio::test]
+    async fn reads_only_bibliography_exports() {
+        let folder = tempfile::tempdir().unwrap();
+        let ris = folder.path().join("export.ris");
+        std::fs::write(&ris, b"\xEF\xBB\xBFTY  - JOUR\nER  - \n").unwrap();
+        let text = library_read_import(ris.to_string_lossy().into_owned()).await.unwrap();
+        assert!(text.starts_with("TY  - JOUR"));
+        let key = folder.path().join("id_rsa");
+        std::fs::write(&key, b"secret").unwrap();
+        assert_eq!(
+            library_read_import(key.to_string_lossy().into_owned()).await.unwrap_err(),
+            "LIBRARY_INVALID_IMPORT"
+        );
     }
 
     #[test]

@@ -9,6 +9,7 @@ import type {
 } from "@/features/latex/lib/types";
 import { pathSync } from "@/lib/path";
 import { compileWithAutoFallback, selectAutoCompiler } from "./compiler-selection";
+import { isTypstFile } from "./typst";
 
 export interface UseLatexCompilerOptions {
   settings: LaTeXSettings;
@@ -134,6 +135,14 @@ export function useLatexCompiler({ settings, projectPath }: UseLatexCompilerOpti
       const isCancelled = () => compilationGeneration.current !== generation;
 
       try {
+        if (isTypstFile(mainFile)) {
+          const result = await invoke<CompilationResult>("typst_compile", {
+            directory: projectPath,
+            mainFile,
+          });
+          if (!isCancelled()) setLastResult(result);
+          return result;
+        }
         const currentStatus = compilersStatus ?? (await detectCompilers());
         const preferred = compilerOverride || settings.compiler || "auto";
         const readSource = (relativePath: string) =>

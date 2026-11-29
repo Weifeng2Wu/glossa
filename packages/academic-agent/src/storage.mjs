@@ -12,6 +12,11 @@ const PREFIXES = [
   "glossa-external-chat-v1:",
   "glossa-conversation-archive-v1:",
   "glossa-library-excluded-pdfs:",
+  "glossa-library-feeds-v1:",
+  "glossa-library-tracking-v1:",
+  "glossa-library-searches-v1:",
+  "glossa-manuscript-v1:",
+  "glossa-zotero-v1:",
 ];
 const KEYS = new Set([
   "editor-settings",
@@ -28,6 +33,9 @@ const KEYS = new Set([
   "glossa-pdf-color-v1",
   "glossa-pdf-position-v1",
   "glossa-library-sort-v1",
+  "glossa-export-style-v1",
+  "glossa-writing-checks-v1",
+  "glossa-embedding-v1",
   "glossa-quick-start-v1",
   "glossa-keyboard-shortcuts-v1",
   "glossa-auto-update-v1",

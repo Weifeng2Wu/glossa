@@ -14,6 +14,7 @@ import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Logo } from "@/components/logo";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { InputDialog } from "@/components/ui/input-dialog";
 import type { TabDragEndPayload, TabDragMovePayload } from "@/components/ui/tab-bar";
 import { useToast } from "@/components/ui/toast";
@@ -42,10 +43,13 @@ import {
   missingCitations,
   parseBibliographyRecords,
 } from "@/features/editor/lib/bibliography";
+import { markdownRelativePath, resolveMarkdownImage } from "@/features/editor/lib/markdown";
 import { activeBuffers, type PaneId, type SplitSide } from "@/features/editor/lib/panes";
+import { captureName, figureSnippet } from "@/features/editor/lib/pdf-capture";
 import { pdfPathFromNotes } from "@/features/editor/lib/pdf-notes";
 import { useEditorPanes } from "@/features/editor/lib/use-editor-panes";
 import { useProjectBibliography } from "@/features/editor/lib/use-project-bibliography";
+import { ExportDialog } from "@/features/export";
 import {
   backupErrorMessage,
   backupResultNotice,
@@ -57,9 +61,13 @@ import {
 import { GitSidebar } from "@/features/git/components/git-sidebar";
 import { useI18n } from "@/features/i18n";
 import {
+  compiledPdfPath,
+  detectTypst,
   findMainTexFile,
   findTexFiles,
+  installTypst,
   isMissingSynctexData,
+  isTypstFile,
   LaTeXInstallPrompt,
   type MainFileDetectionResult,
   MainFileSelectionDialog,
@@ -73,10 +81,22 @@ import {
   citationText,
   type LibraryItem,
   LibrarySidebarPanel,
+  libraryMenuItems,
+  PAPERS_DIRECTORY,
   quotationText,
+  storedZotero,
   useLibrary,
   usePdfDrop,
 } from "@/features/library";
+import {
+  MANUSCRIPT_EVENT,
+  ManuscriptDialog,
+  type ManuscriptTab,
+  manuscriptSettings,
+  recordWords,
+  VersionsDialog,
+  writtenToday,
+} from "@/features/manuscript";
 import {
   MarkdownGraphModal,
   markdownGraphNode,
@@ -454,6 +474,49 @@ export default function EditorPage() {
     },
     [library.library.items, insertIntoDocument, t],
   );
+  const insertFigure = useCallback(
+    async (pdfPath: string, capture: { png: Uint8Array; page: number }) => {
+      if (!projectPath) return;
+      let image: string;
+      try {
+        image = (
+          await invoke<{ relativePath: string }>("import_project_image_bytes", {
+            name: captureName(pdfPath, capture.page),
+            bytes: Array.from(capture.png),
+            expectedProject: projectPath,
+          })
+        ).relativePath;
+      } catch (error) {
+        return toast(t("pdfReading.captureFailed", { error: String(error) }), "error");
+      }
+      const key = library.library.items.find((item) => item.file === pdfPath)?.key;
+      // Markdown links are relative to the draft they go into; LaTeX resolves from the project.
+      const draft = [panes.primary.active, panes.split?.active].find(
+        (path) => path && fileLanguage(path) === "markdown",
+      );
+      void insertIntoDocument(
+        (language) =>
+          figureSnippet(
+            language,
+            language === "markdown" && draft
+              ? markdownRelativePath(draft, image, projectPath)
+              : image,
+            capture.page,
+            key,
+          ),
+        t("pdfReading.captureCopied"),
+      );
+    },
+    [
+      library.library.items,
+      panes.primary.active,
+      panes.split?.active,
+      projectPath,
+      insertIntoDocument,
+      toast,
+      t,
+    ],
+  );
   const editEntry = useCallback(
     (item: LibraryItem) => {
       const source = bibliographySources.get(item.source) ?? "";
@@ -534,7 +597,7 @@ export default function EditorPage() {
           toast(t("latex.compileSuccess"), "success");
           void daemon.refreshFiles();
           editor.reloadPdfs();
-          void editor.open(mainFile.replace(/\.tex$/i, ".pdf"), { pane: "beside", side: "right" });
+          void editor.open(compiledPdfPath(mainFile), { pane: "beside", side: "right" });
           return;
         }
         const errors = latexCompiler.compileLogs
@@ -552,7 +615,7 @@ export default function EditorPage() {
           .join("\n");
         setShowAgent(true);
         setPendingAgentMessage(
-          `LaTeX compilation of "${mainFile}" failed.\nError: ${result.error || ""}\n${cause ? `Primary cause: ${cause}\n` : ""}${log ? `Recent log:\n${log}` : ""}\nPlease inspect the LaTeX source code and help fix the compilation error.`,
+          `${isTypstFile(mainFile) ? "Typst" : "LaTeX"} compilation of "${mainFile}" failed.\nError: ${result.error || ""}\n${cause ? `Primary cause: ${cause}\n` : ""}${log ? `Recent log:\n${log}` : ""}\nPlease inspect the LaTeX source code and help fix the compilation error.`,
         );
       } catch (error) {
         toast(t("latex.compileFailed", { error: String(error) }), "error");
@@ -560,8 +623,35 @@ export default function EditorPage() {
     },
     [editor.flush, editor.reloadPdfs, editor.open, latexCompiler, daemon.refreshFiles, toast, t],
   );
+  const [typstInstall, setTypstInstall] = useState<string | null>(null);
+  const [installingTypst, setInstallingTypst] = useState(false);
+  const compileTypst = useCallback(
+    async (source: string) => {
+      const status = await detectTypst().catch(() => null);
+      if (status?.available) return void compile(source);
+      setTypstInstall(source);
+    },
+    [compile],
+  );
+  const confirmTypstInstall = useCallback(async () => {
+    const source = typstInstall;
+    setTypstInstall(null);
+    if (!source) return;
+    setInstallingTypst(true);
+    try {
+      const status = await installTypst();
+      toast(t("typst.installed", { version: status.version ?? "" }), "success");
+      void compile(source);
+    } catch (error) {
+      toast(t("typst.installFailed", { error: String(error) }), "error");
+    } finally {
+      setInstallingTypst(false);
+    }
+  }, [typstInstall, compile, toast, t]);
   const compileProject = useCallback(async () => {
     if (!projectPath) return;
+    // A Typst document in front compiles itself; Typst has no project-wide main file.
+    if (isTypstFile(selectedFile)) return void compileTypst(selectedFile);
     if (!hasCompiler) return toast(t("latex.noCompilerFound"), "error");
     const detected = await latexSettings.detectMainFile(projectPath);
     if (!detected) return toast(t("latex.detectFailed"), "error");
@@ -569,7 +659,16 @@ export default function EditorPage() {
     if (detected.needs_user_input && detected.tex_files.length > 0)
       return setMainFileChoice(detected);
     toast(t("latex.noTexFilesToast"), "error");
-  }, [projectPath, hasCompiler, latexSettings.detectMainFile, compile, toast, t]);
+  }, [
+    projectPath,
+    selectedFile,
+    compileTypst,
+    hasCompiler,
+    latexSettings.detectMainFile,
+    compile,
+    toast,
+    t,
+  ]);
 
   const [synctexRetry, setSynctexRetry] = useState<{
     pdf: string;
@@ -738,6 +837,8 @@ export default function EditorPage() {
       .catch(() => {});
   }, [daemon.setProject, projectPath, recentProjects.loaded, recentProjects.projects]);
 
+  /** Manuscript actions for shortcuts; set once the document being written is known. */
+  const manuscriptActions = useRef<{ exportDraft?: () => void; check?: () => void }>({});
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (typeof event.key !== "string" || event.isComposing || event.defaultPrevented) return;
@@ -781,7 +882,11 @@ export default function EditorPage() {
                               ? () => setPalette("command")
                               : pressed("cite")
                                 ? () => setPalette("cite")
-                                : null;
+                                : pressed("exportManuscript")
+                                  ? manuscriptActions.current.exportDraft
+                                  : pressed("checkManuscript")
+                                    ? manuscriptActions.current.check
+                                    : null;
       if (!action) return;
       event.preventDefault();
       // Keep the focused editor from also handling the combination.
@@ -882,6 +987,10 @@ export default function EditorPage() {
               backlinks: markdownGraphNode(markdownGraph.graph, path)?.incoming,
               onBacklinkClick: openMarkdownFile,
               onWikiLinkClick: (target, kind) => followLink(target, path, kind),
+              onExport:
+                fileLanguage(path) === "markdown" && !pdfPathFromNotes(path)
+                  ? () => setExportPath(path)
+                  : undefined,
               onAddSelection: (selection) => attachSelection(path, selection),
               bibliography,
               onContentChange: (content) => editor.edit(id, content, path, projectPath),
@@ -895,6 +1004,7 @@ export default function EditorPage() {
               onSynctexClick: (page, x, y) => void jumpToSource(path, page, x, y),
               onQuote: (excerpt) => quote(path, excerpt),
               onAddToAgent: (excerpt) => attachSelection(path, excerpt),
+              onCapture: (capture) => void insertFigure(path, capture),
             }}
           />
         )}
@@ -945,6 +1055,82 @@ export default function EditorPage() {
         : undefined,
     };
   }, [documentText, documentLanguage, knownKeys]);
+  // ── Manuscript checks and writing progress ────────────────────────────────
+  const manuscriptPath =
+    activeDocument &&
+    (documentLanguage === "latex" || documentLanguage === "markdown") &&
+    !pdfPathFromNotes(activeDocument.path)
+      ? activeDocument.path
+      : null;
+  const [manuscriptTab, setManuscriptTab] = useState<ManuscriptTab | null>(null);
+  const [comparingVersions, setComparingVersions] = useState(false);
+  const [manuscriptRevision, setManuscriptRevision] = useState(0);
+  useEffect(() => {
+    const update = () => setManuscriptRevision((revision) => revision + 1);
+    window.addEventListener(MANUSCRIPT_EVENT, update);
+    return () => window.removeEventListener(MANUSCRIPT_EVENT, update);
+  }, []);
+  const manuscriptWords = documentStats?.words ?? null;
+  useEffect(() => {
+    if (!projectPath || !manuscriptPath || manuscriptWords === null) return;
+    const timer = setTimeout(() => recordWords(projectPath, manuscriptPath, manuscriptWords), 3000);
+    return () => clearTimeout(timer);
+  }, [projectPath, manuscriptPath, manuscriptWords]);
+  const writingProgress = useMemo(() => {
+    if (!projectPath || !manuscriptPath || manuscriptWords === null || manuscriptRevision < 0)
+      return null;
+    const settings = manuscriptSettings(projectPath, manuscriptPath);
+    return { written: writtenToday(settings.history), goal: settings.goal, words: manuscriptWords };
+  }, [projectPath, manuscriptPath, manuscriptWords, manuscriptRevision]);
+  const projectFiles = useMemo(() => filePaths(daemon.files), [daemon.files]);
+  const [exportPath, setExportPath] = useState<string | null>(null);
+  const markdownDraft = manuscriptPath && documentLanguage === "markdown" ? manuscriptPath : null;
+  manuscriptActions.current = {
+    exportDraft: markdownDraft ? () => setExportPath(markdownDraft) : undefined,
+    check: manuscriptPath ? () => setManuscriptTab("checks") : undefined,
+  };
+  const exportImage = useCallback(
+    (source: string) => {
+      if (!exportPath || !projectPath) return undefined;
+      const path = resolveMarkdownImage(source, exportPath, projectPath);
+      if (!path || /^https?:\/\//i.test(path)) return path;
+      return isTauri() ? convertFileSrc(path) : undefined;
+    },
+    [exportPath, projectPath],
+  );
+
+  // ── Library and file tree: two views of the same papers ──────────────────
+  const [libraryRequest, setLibraryRequest] = useState<{
+    dialog?: "health" | "feeds" | "zotero";
+    focus?: string;
+    nonce: number;
+  } | null>(null);
+  const openInLibrary = useCallback(
+    (request: { dialog?: "health" | "feeds" | "zotero"; focus?: string }) => {
+      showSidebarTab("library");
+      setLibraryRequest({ ...request, nonce: Date.now() });
+    },
+    [showSidebarTab],
+  );
+  const [revealedFile, setRevealedFile] = useState<string | null>(null);
+  const revealInTree = useCallback(
+    (path: string) => {
+      showSidebarTab("files");
+      setRevealedFile(path);
+    },
+    [showSidebarTab],
+  );
+  useEffect(() => {
+    if (!revealedFile) return;
+    const timer = setTimeout(() => setRevealedFile(null), 2000);
+    return () => clearTimeout(timer);
+  }, [revealedFile]);
+  const setReadingStatus = useCallback(
+    (item: LibraryItem, status: LibraryItem["status"]) =>
+      void library.update(item, { readstatus: status === "unread" ? "" : status }),
+    [library.update],
+  );
+
   const compileState: CompileState = latexCompiler.isCompiling
     ? "compiling"
     : !latexCompiler.lastResult
@@ -982,6 +1168,30 @@ export default function EditorPage() {
     run,
   });
   const commands: PaletteCommand[] = [
+    ...(markdownDraft
+      ? [command("exportManuscript", () => setExportPath(markdownDraft), "exportManuscript")]
+      : []),
+    ...(projectPath
+      ? [
+          command("libraryHealth", () => openInLibrary({ dialog: "health" })),
+          command("literatureFeeds", () => openInLibrary({ dialog: "feeds" })),
+          command("checkRetractions", () => void library.checkTracking()),
+          command("syncZotero", () => {
+            const config = storedZotero(projectPath);
+            if (config) void library.syncZotero(config);
+            else openInLibrary({ dialog: "zotero" });
+          }),
+        ]
+      : []),
+    ...(manuscriptPath
+      ? [
+          command("checkManuscript", () => setManuscriptTab("checks"), "checkManuscript"),
+          command("writingProgress", () => setManuscriptTab("progress")),
+          ...(daemon.gitStatus?.isRepo
+            ? [command("compareVersions", () => setComparingVersions(true))]
+            : []),
+        ]
+      : []),
     command("quickOpen", () => setPalette("open"), "quickOpen"),
     ...(projectPath
       ? [
@@ -1135,10 +1345,12 @@ export default function EditorPage() {
                   type="button"
                   onClick={() => void compileProject()}
                   data-tour="compile"
-                  disabled={latexSettings.isDetecting || latexCompiler.isCompiling}
+                  disabled={
+                    latexSettings.isDetecting || latexCompiler.isCompiling || installingTypst
+                  }
                   className="btn btn-sm btn-primary flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
                 >
-                  {latexCompiler.isCompiling ? (
+                  {latexCompiler.isCompiling || installingTypst ? (
                     <CircleNotchIcon className="size-3.5 animate-spin" aria-hidden="true" />
                   ) : (
                     <PlayIcon weight="fill" className="size-3.5" aria-hidden="true" />
@@ -1201,7 +1413,8 @@ export default function EditorPage() {
                     pdfMetadata={library.pdfMetadata}
                     selectedFile={selectedFile}
                     openFiles={openTabs}
-                    highlightedFile={null}
+                    highlightedFile={revealedFile}
+                    paperDirectory={PAPERS_DIRECTORY}
                     onFileSelect={(path) => void openFile(path)}
                     onCreateFile={() => setCreateDialog("file")}
                     onCreateDirectory={() => setCreateDialog("directory")}
@@ -1212,22 +1425,34 @@ export default function EditorPage() {
                       renamePath: daemon.renamePath,
                       deletePath: daemon.deletePath,
                     }}
-                    contextMenuItems={(node) =>
-                      node.type === "file" &&
-                      /\.pdf$/i.test(node.name) &&
-                      !library.library.items.some((item) => item.file === node.path)
-                        ? [
-                            {
-                              label: t("library.addToLibrary"),
-                              icon: <BooksIcon size={16} />,
-                              onClick: () => {
-                                showSidebarTab("library");
-                                void library.identify([node.path]);
-                              },
-                            },
-                          ]
-                        : []
-                    }
+                    contextMenuItems={(node) => {
+                      if (node.type !== "file" || !/\.pdf$/i.test(node.name)) return [];
+                      const item = library.library.items.find((entry) => entry.file === node.path);
+                      // A paper offers the library's own actions, so both views agree.
+                      if (item)
+                        return libraryMenuItems(item, {
+                          t,
+                          onCite: cite,
+                          onOpenBeside: (path) => void openFile(path, "beside"),
+                          onStatus: setReadingStatus,
+                          onLiteratureNote: (entry) =>
+                            void library.writeLiteratureNote(entry).then((path) => {
+                              if (path) void openFile(path, "beside");
+                            }),
+                          onEditEntry: editEntry,
+                          onShowInLibrary: (entry) => openInLibrary({ focus: entry.key }),
+                        });
+                      return [
+                        {
+                          label: t("library.addToLibrary"),
+                          icon: <BooksIcon size={16} />,
+                          onClick: () => {
+                            showSidebarTab("library");
+                            void library.identify([node.path]);
+                          },
+                        },
+                      ];
+                    }}
                   />
                 )}
                 {sidebarTab === "search" && (
@@ -1258,6 +1483,9 @@ export default function EditorPage() {
                     onOpenBeside={(path) => void openFile(path, "beside")}
                     onEditEntry={editEntry}
                     onCite={cite}
+                    onRevealFile={revealInTree}
+                    onNewDocument={() => setCreateDialog("file")}
+                    openRequest={libraryRequest}
                   />
                 )}
                 {/* Stays mounted so a commit in progress survives switching tabs. */}
@@ -1446,6 +1674,8 @@ export default function EditorPage() {
         }
         compile={compileState}
         document={activeDocument && documentStats ? documentStats : null}
+        progress={writingProgress}
+        onOpenProgress={() => setManuscriptTab("progress")}
         unsaved={editor.unsaved}
         onOpenGit={() => showSidebarTab("git")}
         onOpenOutline={() => showSidebarTab("outline")}
@@ -1603,6 +1833,51 @@ export default function EditorPage() {
         />
       )}
 
+      {manuscriptTab && manuscriptPath && projectPath && activeDocument && (
+        <ManuscriptDialog
+          projectPath={projectPath}
+          path={manuscriptPath}
+          text={activeDocument.content}
+          language={documentLanguage === "latex" ? "latex" : "markdown"}
+          files={projectFiles}
+          citationKeys={knownKeys}
+          pdf={
+            documentLanguage === "latex" && projectFiles.includes(compiledPdfPath(manuscriptPath))
+              ? compiledPdfPath(manuscriptPath)
+              : undefined
+          }
+          initialTab={manuscriptTab}
+          onGoToLine={(line) => setGoTo({ path: manuscriptPath, line })}
+          onClose={() => setManuscriptTab(null)}
+        />
+      )}
+      {exportPath && projectPath && (
+        <ExportDialog
+          projectPath={projectPath}
+          filePath={exportPath}
+          markdown={bufferMap.get(exportPath) ?? ""}
+          bibliographies={[...new Set(bibliography.map((entry) => entry.source))]}
+          resolveImage={exportImage}
+          onClose={() => setExportPath(null)}
+        />
+      )}
+      {comparingVersions && manuscriptPath && projectPath && activeDocument && (
+        <VersionsDialog
+          projectPath={projectPath}
+          path={manuscriptPath}
+          text={activeDocument.content}
+          onClose={() => setComparingVersions(false)}
+        />
+      )}
+      {typstInstall && (
+        <ConfirmDialog
+          title={t("typst.installTitle")}
+          message={t("typst.installMessage")}
+          confirmLabel={t("typst.install")}
+          onCancel={() => setTypstInstall(null)}
+          onConfirm={() => void confirmTypstInstall()}
+        />
+      )}
       {mainFileChoice && (
         <MainFileSelectionDialog
           open

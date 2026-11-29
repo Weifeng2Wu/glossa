@@ -6,6 +6,7 @@ export { MainFileSwitcher } from "./components/main-file-switcher";
 export { SynctexInstallDialog } from "./components/synctex-install-dialog";
 export { isMissingSynctexData } from "./lib/synctex-error";
 export * from "./lib/types";
+export * from "./lib/typst";
 export * from "./lib/use-latex-compiler";
 export * from "./lib/use-latex-installer";
 export * from "./lib/use-latex-settings";

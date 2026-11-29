@@ -26,7 +26,26 @@ import { rehypeChatHtml } from "./safe-html";
 
 const CodeBlockContext = createContext(false);
 
+/**
+ * Drops pandoc-crossref attributes such as `{#fig:plot}` after images, headings and display
+ * math. They only name a figure or section for cross-references; export handles them.
+ */
+export function stripCrossrefAttributes(text: string): string {
+  return text.replace(/[ \t]*\{#(?:fig|tbl|eq|sec|lst):[^}\n]*\}/g, "");
+}
+
 const remarkPlugins = [remarkGfm, remarkMath];
+
+type TextNode = { type: string; value?: string; children?: TextNode[] };
+
+/** Applies `transform` to prose text nodes; code and math nodes are left alone. */
+function remarkTransformText(transform: (text: string) => string) {
+  const visit = (node: TextNode) => {
+    if (node.type === "text" && node.value) node.value = transform(node.value);
+    for (const child of node.children ?? []) visit(child);
+  };
+  return visit;
+}
 const rehypePlugins = [rehypeKatex];
 const htmlRehypePlugins = [rehypeChatHtml, rehypeKatex];
 const documentHtmlRehypePlugins: NonNullable<import("react-markdown").Options["rehypePlugins"]> = [
@@ -77,8 +96,11 @@ export const MarkdownContent = memo(function MarkdownContent({
   variant = "chat",
   resolveImage,
   revealLine,
+  transformText,
 }: {
   text: string;
+  /** Rewrites prose text runs, e.g. to show formatted citations. */
+  transformText?: (text: string) => string;
   variant?: "chat" | "document";
   resolveImage?: (source: string) => string | undefined;
   onFileClick?: (path: string) => void;
@@ -88,11 +110,18 @@ export const MarkdownContent = memo(function MarkdownContent({
   const contentRef = useRef<HTMLDivElement>(null);
   const [htmlReady, setHtmlReady] = useState(false);
   const enableWikiLinks = variant === "document" && Boolean(onWikiLinkClick);
-  const renderedText = useMemo(
-    () => (enableWikiLinks ? transformWikiLinks(text) : text),
-    [text, enableWikiLinks],
-  );
+  const renderedText = useMemo(() => {
+    const document = variant === "document" ? stripCrossrefAttributes(text) : text;
+    return enableWikiLinks ? transformWikiLinks(document) : document;
+  }, [text, variant, enableWikiLinks]);
   useEffect(() => setHtmlReady(true), []);
+  const documentRemarkPlugins = useMemo<
+    NonNullable<import("react-markdown").Options["remarkPlugins"]>
+  >(
+    () =>
+      transformText ? [...remarkPlugins, [remarkTransformText, transformText]] : remarkPlugins,
+    [transformText],
+  );
   useEffect(() => {
     if (!revealLine || variant !== "document" || !htmlReady || !renderedText.trim()) return;
     contentRef.current
@@ -323,7 +352,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       style={variant === "document" ? undefined : { fontFamily: "var(--font-family-body)" }}
     >
       <ReactMarkdown
-        remarkPlugins={remarkPlugins}
+        remarkPlugins={documentRemarkPlugins}
         rehypePlugins={
           htmlReady
             ? variant === "document"

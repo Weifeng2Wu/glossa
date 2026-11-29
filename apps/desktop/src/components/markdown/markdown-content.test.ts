@@ -85,3 +85,15 @@ describe("draft Markdown preview", () => {
     expect(markup).toContain('href="https://example.com/paper.pdf"');
   });
 });
+
+describe("stripCrossrefAttributes", () => {
+  it("hides pandoc-crossref labels but keeps other braces", async () => {
+    const { stripCrossrefAttributes } = await import("./markdown-content");
+    expect(
+      stripCrossrefAttributes(
+        "![Plot](a.png){#fig:plot width=50%}\n# Intro {#sec:intro}\n$$x$$ {#eq:x}",
+      ),
+    ).toBe("![Plot](a.png)\n# Intro\n$$x$$");
+    expect(stripCrossrefAttributes("Set {a, b} and {#note}")).toBe("Set {a, b} and {#note}");
+  });
+});

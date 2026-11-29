@@ -11,6 +11,8 @@ export type Paper = {
   file?: string;
   /** Project-relative path of the PDF's notes sidecar, when it exists. */
   notes?: string;
+  /** Reading status, when the paper is in the library. */
+  status?: "unread" | "reading" | "read";
 };
 
-export type PdfMetadata = Pick<Paper, "title" | "authors" | "year" | "venue">;
+export type PdfMetadata = Pick<Paper, "title" | "authors" | "year" | "venue" | "status">;

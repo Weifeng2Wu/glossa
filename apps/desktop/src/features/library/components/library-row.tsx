@@ -1,6 +1,11 @@
 "use client";
 
-import { FilePdfIcon, QuotesIcon, SquareSplitHorizontalIcon } from "@phosphor-icons/react";
+import {
+  FilePdfIcon,
+  QuotesIcon,
+  SquareSplitHorizontalIcon,
+  WarningIcon,
+} from "@phosphor-icons/react";
 import type { CSSProperties, MouseEvent } from "react";
 import { RowAction } from "@/components/ui/row-action";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -36,6 +41,10 @@ type Props = {
   busy: boolean;
   /** Shortcut label for citing the current row. */
   citeKeys: string;
+  /** OpenAlex lists the paper as retracted. */
+  retracted?: boolean;
+  /** Where the search terms occur in the PDF, when only its full text matched. */
+  snippet?: string;
   onSelect: (item: LibraryItem) => void;
   onOpen: (item: LibraryItem) => void;
   onOpenBeside: (path: string) => void;
@@ -55,6 +64,8 @@ export function LibraryRow({
   tag,
   busy,
   citeKeys,
+  retracted,
+  snippet,
   onSelect,
   onOpen,
   onOpenBeside,
@@ -110,6 +121,12 @@ export function LibraryRow({
           }}
         >
           <span className="font-reading line-clamp-2 text-sm leading-snug text-foreground">
+            {retracted && (
+              <span className="mr-1 inline-flex items-center gap-0.5 rounded bg-error/10 px-1 align-middle font-sans text-[10px] font-medium text-error">
+                <WarningIcon aria-hidden="true" className="size-3" />
+                {t("library.retracted")}
+              </span>
+            )}
             {item.title || item.key}
           </span>
           {(byline || file) && (
@@ -121,6 +138,12 @@ export function LibraryRow({
                   className={`size-3 flex-shrink-0 ${open ? "text-accent" : ""}`}
                 />
               )}
+            </span>
+          )}
+          {snippet && (
+            <span className="mt-1 line-clamp-2 border-l-2 border-accent/30 pl-1.5 text-[11px] leading-snug text-muted">
+              <span className="sr-only">{t("library.fullTextMatch")}: </span>
+              {snippet}
             </span>
           )}
         </button>

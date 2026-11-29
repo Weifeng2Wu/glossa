@@ -32,6 +32,7 @@ const entry = (key: string, fields: Partial<LibraryItem>): LibraryItem => ({
   arxiv: "",
   url: "",
   tags: [],
+  collections: [],
   status: "unread",
   source: "references.bib",
   ...fields,
@@ -44,6 +45,7 @@ const items = [
     title: "Attention Is All You Need",
     year: "2017",
     tags: ["nlp", "survey"],
+    collections: ["Thesis"],
     file: "papers/attention.pdf",
   }),
   entry("ho2020", { title: "Denoising Diffusion", year: "2020", status: "reading" }),
@@ -57,7 +59,7 @@ describe("LibrarySidebarPanel", () => {
   const onEditEntry = vi.fn();
   const onCite = vi.fn();
 
-  const render = () => {
+  const render = (extra: Partial<ComponentProps<typeof LibrarySidebarPanel>> = {}) => {
     const controller = {
       library: { items, unlinked: [] },
       busy: null,
@@ -72,6 +74,7 @@ describe("LibrarySidebarPanel", () => {
       onOpenBeside: vi.fn(),
       onEditEntry,
       onCite,
+      ...extra,
     };
     return act(async () =>
       root.render(createElement(I18nProvider, null, createElement(LibrarySidebarPanel, props))),
@@ -203,5 +206,23 @@ describe("LibrarySidebarPanel", () => {
     root = createRoot(container);
     await render();
     expect(keys()).toEqual(["vaswani2017", "lecun2015", "ho2020"]);
+  });
+
+  it("narrows the list to a collection from the view menu", async () => {
+    await render();
+    await click(labelled("Sort: Recently added"));
+    const thesis = [...container.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
+      (option) => option.textContent === "Thesis",
+    );
+    if (!thesis) throw new Error("Missing collection option");
+    await click(thesis);
+    expect(keys()).toEqual(["vaswani2017"]);
+  });
+
+  it("selects a paper asked for from the file tree, clearing filters", async () => {
+    await render({ openRequest: { focus: "lecun2015", nonce: 1 } });
+    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(row("lecun2015").closest("li")?.dataset.active).toBe("true");
+    expect(document.activeElement).toBe(row("lecun2015"));
   });
 });

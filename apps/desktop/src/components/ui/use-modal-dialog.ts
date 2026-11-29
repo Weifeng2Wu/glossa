@@ -5,7 +5,8 @@ const FOCUSABLE =
 
 type Options = {
   onCancel: () => void;
-  onConfirm: () => void;
+  /** Runs on Enter. Without it, Enter is left to the focused control, e.g. to submit a form. */
+  onConfirm?: () => void;
   /** Receives focus when the dialog opens. */
   initialFocus: RefObject<HTMLElement | null>;
 };
@@ -45,6 +46,7 @@ export function useModalDialog<T extends HTMLElement>({
         return;
       }
       if (event.key === "Enter") {
+        if (!handlers.current.onConfirm) return;
         if (event.isComposing || event.target instanceof HTMLButtonElement) return;
         event.preventDefault();
         event.stopPropagation();

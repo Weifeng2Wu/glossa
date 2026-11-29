@@ -2,122 +2,111 @@
 
 # Glossa
 
-**A local-first LaTeX workspace for research writing.**
+**A local-first research workbench: read papers, manage references, write, check and publish.**
 
-Glossa brings paper editing, PDF preview, Agent collaboration, and Git version control into one desktop app. Keep your workflow connected, from the first draft through reviewing edits, compiling, and syncing your paper.
-
-Your papers stay in ordinary local files. Continue using your existing tools and choose your own model provider or Agent.
+Glossa brings PDF reading, a reference library, LaTeX / Markdown / Typst writing, an Agent and Git into one desktop app. Everything lives in ordinary project files — `.bib`, `.md`, `.tex`, PDFs — so you keep your tools, your models and your data.
 
 [![Desktop build](https://github.com/Weifeng2Wu/glossa/actions/workflows/desktop-build.yml/badge.svg)](https://github.com/Weifeng2Wu/glossa/actions/workflows/desktop-build.yml)
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/Weifeng2Wu/glossa?style=flat)](https://github.com/Weifeng2Wu/glossa)
 
-[Download](https://github.com/Weifeng2Wu/glossa/releases/latest) · [Features](#core-features) · [Quick Start](#quick-start)
+[Download](https://github.com/Weifeng2Wu/glossa/releases/latest) · [Features](#features) · [Quick start](#quick-start) · [Privacy](#privacy-and-network-access) · [Build from source](#build-from-source)
 
 **English** | [简体中文](README_zh.md) | [한국어](README_ko.md)
 
 </div>
 
-![Glossa with its new logo in light and dark themes and inline Agent edit review](assets/readme/theme-preview.jpg)
+![Glossa in light and dark themes with inline Agent edit review](assets/readme/theme-preview.jpg)
 
-## Core Features
+## Features
 
-### Automatic engine selection, less setup
+### Read
 
-Glossa inspects your project source and installed compilers to select a suitable LaTeX engine. Compiler detection and installation helpers reduce manual setup.
+- **PDF reading** with highlights, underlines, Markdown comments, find, outline and selection translation. Notes are saved beside the PDF as Markdown; the PDF itself is never modified.
+- **Region capture**: drag over a figure or table (or press `C`) to save it as an image and insert it into your draft with its source already cited.
+- **Literature notes**: one click turns a paper's highlights into `notes/<key>.md`, each passage cited with its page — ready to quote in a manuscript.
 
-View compilation results, inspect errors, and navigate between PDF and source with SyncTeX in the same workspace. Multilingual documents can use XeLaTeX or LuaLaTeX; required fonts and packages depend on the project.
+### Manage references
 
-### Read papers and manage references
+- **The library is your `.bib` files** — no database. PDFs anywhere in the project are identified in the background through Crossref, arXiv, OpenAlex, Semantic Scholar and PubMed.
+- **Import** from Zotero, EndNote or Mendeley (BibTeX, RIS, CSL JSON, PubMed `.nbib`), including attached PDFs, with duplicates skipped. Or pull your Zotero library directly with its Web API (one way, keeping your local status and tags).
+- **Organise and find**: reading status, tags, collections, saved searches, field queries such as `author:hinton year:2018-2020`, full-text search inside PDFs, and optional **semantic search** with an embeddings model you choose.
+- **Stay current**: arXiv / OpenAlex feeds, the citation network of any paper with the sentences that cite it, retraction alerts and citation counts.
+- **Keep it clean**: a health check lists duplicates, missing required fields, uncited entries and preprints that have since been published.
+- The file tree and the library show the same papers: status dots and the same actions in both, with *Show in library* / *Show in file tree* links between them.
 
-PDFs anywhere in your project are identified automatically in the background, without opening the library or importing them first. Glossa looks up their DOI, arXiv ID or title on Crossref and arXiv, shows recognized paper titles in the file tree, and adds references to the project's `.bib` file. Hover for authors, year, venue and the original filename; files are not renamed. You can also import external PDFs or paste a DOI, link, title or BibTeX entry.
+### Write
 
-Highlight, underline, take Markdown notes and translate selections while reading; insert citations from the library with one click while writing. References, PDFs and notes are plain project files, so they sync with Git.
+- **LaTeX** with automatic engine selection, compiler detection and SyncTeX; **Typst** with a one-click download of the official compiler; **Markdown** drafts with live preview, wiki links, backlinks and a knowledge graph.
+- **Citations everywhere**: completion for `\cite{}` and `[@key]`; the Markdown preview shows them formatted in your chosen style.
+- **Spelling and grammar**: offline English spell checking with quick fixes; grammar checks through a LanguageTool server you configure.
+- Mind maps, Excalidraw drawings and academic posters (export to PPTX, SVG, PDF or images).
 
-### Mind maps, drawings and academic posters
+### Check and publish
 
-Create a mind map (`.mindmap.md`) or an Excalidraw drawing (`.excalidraw`) from the file-tree context menu or command palette, or press `Ctrl/Cmd+Alt+M` and `Ctrl/Cmd+Alt+D`. Both use project files, automatic saving, split panes and Git sync.
+- **Export Markdown** to HTML, PDF or LaTeX with citations formatted in APA, IEEE, Nature, Chicago or GB/T 7714 — or any `.csl` style in your project — and a bibliography of the works you cite. LaTeX export can fill your journal's template.
+- **Manuscript check** before submission: dangling `\ref`s, unreferenced or uncaptioned figures and tables, missing image files, unknown citation keys, leftover TODOs, word and page limits, and anything that would break double-blind review. Includes a numbered inventory of figures, tables and equations.
+- **Writing progress**: a word goal per document, words written each day, and a paragraph-by-paragraph comparison with any earlier commit.
 
-Mind maps store one Markdown heading and nested bullet lists, with optional inline metadata for fonts, colors and branch directions. Add left or right branches, style a node and its descendants, hold Space and drag to pan, or fit the whole map. Tab adds a child, Enter adds a sibling and F2 edits its label. Undo/redo and SVG export retain the styles. Drawings use the official Excalidraw format with locally bundled fonts for offline editing. File-tree rows and tabs hide the long mind-map and poster suffixes and use distinct icons; full filenames remain available on hover and when renaming.
+### Sync and back up
 
-All `.poster.json` files open in the freeform canvas, whether created manually or by an Agent. Move and resize text, shapes and figures, adjust the selected element's properties, and export PPTX, SVG, PDF or images. New documents and Agent proposals use version 1. Legacy structured version 2 files are laid out when opened and saved as version 1 on the first canvas edit; opening alone leaves the file untouched. Image generation is optional.
+- **Git** built in: changes, diffs, commits, push and pull, publishing to GitHub, and optional automatic backup commits.
+- **R2 / S3 snapshots** to your own bucket, with history and restore. See [configuration and restore](docs/CLOUD_BACKUP.md).
 
-Double-click a mind-map node to edit it, use its plus/minus controls to add or delete nodes, and right-click to change fonts, sizes, colors or branches. Hold Ctrl/Cmd and scroll to zoom around the pointer.
+### Work with an Agent
 
-### Version and sync your paper with Git
-
-Inspect changed files, compare diffs, stage and commit edits, and sync with remote repositories through push and pull—all within the workspace.
-
-Keep a revision history, continue on another device, or share a project with collaborators through Git. You can also publish projects to GitHub, including private repositories. Turn on automatic backup in Settings to commit your changes on a schedule and when you close the app, so a draft is never lost because you forgot to commit; files over 50 MB are skipped.
-
-### Back up projects to R2 / S3
-
-Settings → Sync and backup supports your own Cloudflare R2 or S3-compatible bucket alongside GitHub. Save project snapshots manually or automatically every 30 minutes by default; unchanged content is reused. Browse snapshot history and restore into a new folder. Hidden files, caches, app settings and chat history are excluded. See [configuration and restore instructions](docs/CLOUD_BACKUP.md).
-
-### Use the built-in Agent or connect a local Agent
-
-Configure **Glossa Agent** with an OpenAI-, Anthropic-, or Gemini-compatible API to discuss and revise your paper directly in the workspace.
-
-You can also connect local Agents through **ACP (Agent Client Protocol)**, including Claude Code, Codex, OpenCode, and Antigravity, using their own accounts and configurations.
-
-Before connecting, Glossa explains project access and data use so you can decide whether to proceed.
+- Use the built-in **Glossa Agent** with an OpenAI-, Anthropic- or Gemini-compatible API, or connect **Claude Code, Codex, OpenCode or Antigravity** over ACP with their own accounts.
+- Agent edits appear as inline diffs you accept or reject one by one, next to the source and the PDF.
+- Add academic writing **Skills** (paper structure, polishing, submission format, reviewer responses) from a folder, ZIP, Markdown file or GitHub URL.
 
 ![Confirmation before connecting a local Agent through ACP](assets/readme/acp-connection.jpg)
 
-### Review Agent edits in context
+Fourteen light and dark themes, adjustable fonts and keyboard shortcuts, split panes, a command palette (`Ctrl/Cmd+Shift+P`) and an integrated terminal round out the workspace. The interface is available in English, Chinese and Korean.
 
-Agent suggestions appear as inline diffs: red marks the original text, and green marks the proposed replacement. Accept or reject individual changes, or handle the whole set together.
+## Quick start
 
-Keep suggestions, source, and PDF preview in the same workspace to check wording, equations, and layout.
+1. **Install.** Download the installer for your system from [GitHub Releases](https://github.com/Weifeng2Wu/glossa/releases/latest).
 
-### Add academic writing Skills to your Agent
+   On macOS, open the DMG and drag Glossa into Applications. The app is not yet signed or notarized, so macOS may say it is damaged. After confirming the download came from the official release, run:
 
-Skills give your Agent reusable guidance for tasks such as paper organization, language polishing, submission formatting, and reviewer responses.
+   ```sh
+   sudo xattr -dr com.apple.quarantine "/Applications/Glossa.app"
+   open "/Applications/Glossa.app"
+   ```
 
-Import Skills from a folder, ZIP, Markdown file, or GitHub URL, and enable the ones your project needs. The built-in Agent and supported ACP Agents can share the guidance enabled for a project.
+2. **Open a project folder** — a LaTeX, Markdown or Typst paper, or simply a folder of PDFs. Glossa detects your compilers and offers to install missing ones.
+3. **Build your library.** Drop PDFs onto the window, or import from your reference manager via *Library → ⋯ → Import from Zotero, EndNote…*.
+4. **Set up an Agent (optional).** Enter an API endpoint, model and key for the built-in Agent, or pick a local Agent in Settings.
+5. **Write.** Cite with `Ctrl/Cmd+Shift+J`, compile with `Ctrl/Cmd+Shift+B`, check the manuscript with `Ctrl/Cmd+Alt+K` and export with `Ctrl/Cmd+Alt+E`. Commit and push when you want to save or sync.
 
-### Multiple themes and workspace layouts
+## Privacy and network access
 
-Choose from multiple light and dark themes, with adjustable fonts, keyboard shortcuts, and split layouts.
+Your projects stay on your computer. Glossa goes online only for what you ask of it:
 
-Arrange source, PDF, Agent, and terminal panels to suit the task, whether you are focusing on writing or reviewing your paper alongside its preview.
+| What | Sent to | When |
+| --- | --- | --- |
+| Paper metadata | Crossref, arXiv, OpenAlex, Semantic Scholar, PubMed | Identifying PDFs and looking up references: identifiers or titles only, never PDF contents |
+| Feeds, citation network, retraction checks | arXiv, OpenAlex, Semantic Scholar | When you open or run them |
+| Grammar checks | Your LanguageTool server | Only after you set one up and run *Check grammar* |
+| Semantic search | Your embeddings endpoint | Only after you set one up; titles, metadata and the start of indexed PDF text |
+| Zotero sync | api.zotero.org | When you sync, with your API key from the system credential store |
+| Agent, translation, backup | The providers you configure | When you use them |
 
-## Quick Start
+Spell checking, full-text search, citation formatting and export run entirely offline.
 
-### 1. Download and install
+## Build from source
 
-Download the installer for your operating system from [GitHub Releases](https://github.com/Weifeng2Wu/glossa/releases/latest).
-
-**First launch on macOS**
-
-Open the DMG and drag Glossa into Applications.
-
-The current version is not signed with an Apple Developer certificate or notarized, so macOS may report that the app is damaged. After confirming that you downloaded it from the official release, run these commands in Terminal:
+Requires Node.js 24, pnpm 11 and the Rust toolchain (plus the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your platform).
 
 ```sh
-sudo xattr -dr com.apple.quarantine "/Applications/Glossa.app"
-open "/Applications/Glossa.app"
+pnpm install
+pnpm agent:setup     # fetch the pinned agent runtime
+pnpm tauri:dev       # run the desktop app with hot reload
+pnpm tauri:build     # build installers
 ```
 
-Enter your Mac login password when prompted. Terminal will not display characters as you type.
-
-### 2. Open your paper project
-
-Open an existing LaTeX project folder. Glossa detects your compilation environment; if tools are missing, follow the installation prompts in the app.
-
-### 3. Configure your Agent
-
-Choose one option:
-
-- **Built-in Agent:** enter your API endpoint, model, and API key.
-- **Local Agent:** install the Agent and any required ACP adapter, select it in settings, and confirm the connection.
-
-Import Skills as needed and enable academic writing guidance for your project.
-
-### 4. Start writing
-
-Edit your paper or ask the Agent for revisions, review and accept suggestions, then compile to preview the PDF. When you want to save or sync your progress, commit and push through Git.
+Tests: `pnpm --filter @glossa/desktop test`, `pnpm agent:test` and `cargo test` in `apps/desktop/src-tauri`.
 
 ---
 
-[MIT License](LICENSE) · [Third-party notices](packages/academic-agent/THIRD_PARTY_NOTICES.md) · [Agent logo attribution](apps/desktop/public/agent-logos/LICENSE.txt)
+[MIT License](LICENSE) · [Third-party notices](packages/academic-agent/THIRD_PARTY_NOTICES.md) · [Agent logo attribution](apps/desktop/public/agent-logos/LICENSE.txt) · Citation styles from the [CSL project](apps/desktop/public/csl/README.md) (CC BY-SA 3.0)

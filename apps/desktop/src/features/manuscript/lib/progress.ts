@@ -4,9 +4,11 @@ import { appStorage } from "@/lib/storage/app-storage";
 export type ManuscriptSettings = {
   /** Words the author aims to reach. */
   goal?: number;
-  wordLimit?: number;
-  pageLimit?: number;
-  /** Submitted for double-blind review. */
+  /** Venue format-check skill the manuscript is checked against. */
+  venue?: string;
+  /** That venue's phase, e.g. `review` or `final`; empty for its default. */
+  phase?: string;
+  /** Submitted for double-blind review (general checks, without a venue). */
   anonymous?: boolean;
   /** Word count at the end of each day, by `YYYY-MM-DD`. */
   history: Record<string, number>;
@@ -46,8 +48,8 @@ function read(projectPath: string): Store {
           path,
           {
             goal: positive(entry.goal),
-            wordLimit: positive(entry.wordLimit),
-            pageLimit: positive(entry.pageLimit),
+            venue: typeof entry.venue === "string" && entry.venue ? entry.venue : undefined,
+            phase: typeof entry.phase === "string" && entry.phase ? entry.phase : undefined,
             anonymous: entry.anonymous === true,
             history,
           },

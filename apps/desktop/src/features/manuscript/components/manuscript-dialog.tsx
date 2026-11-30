@@ -14,8 +14,21 @@ import {
   manuscriptSettings,
   updateManuscript,
 } from "../lib/progress";
+import { useVenueCheck, useVenueCheckers, venueMainFile } from "../lib/use-venue-check";
+import { phasesOf } from "../lib/venue-checks";
+import { VenueFindings } from "./venue-findings";
 
 export type ManuscriptTab = "checks" | "progress";
+
+/** What the Agent needs to run a venue's full check, including the PDF checks. */
+export type FullCheckRequest = {
+  skillId: string;
+  skillName: string;
+  phase?: string;
+  /** Project-relative main `.tex`. */
+  main: string;
+  pdf?: string;
+};
 
 type Props = {
   projectPath: string;
@@ -27,8 +40,14 @@ type Props = {
   citationKeys: ReadonlySet<string>;
   /** Project-relative path of the compiled PDF, when there is one. */
   pdf?: string;
+  /** The project's main `.tex`, checked against venue rules when the open file is a part. */
+  mainFile?: string;
   initialTab?: ManuscriptTab;
   onGoToLine: (line: number) => void;
+  /** Hands the venue's full check (fonts, margins, page count) to the Agent. */
+  onFullCheck?: (request: FullCheckRequest) => void;
+  /** Opens Settings › Skills, where venue checkers are made from author kits. */
+  onOpenSkills?: () => void;
   onClose: () => void;
 };
 
@@ -83,6 +102,8 @@ function NumberField({
 export function ManuscriptDialog(props: Props) {
   const { projectPath, path, text, language, files, citationKeys, pdf, onGoToLine, onClose } =
     props;
+  const venueId = useId();
+  const phaseId = useId();
   const { t, locale } = useI18n();
   const titleId = useId();
   const [tab, setTab] = useState<ManuscriptTab>(props.initialTab ?? "checks");
@@ -109,6 +130,21 @@ export function ManuscriptDialog(props: Props) {
     };
   }, [projectPath, pdf]);
 
+  const { checkers } = useVenueCheckers();
+  const checker =
+    language === "latex" ? checkers?.find((entry) => entry.id === settings.venue) : undefined;
+  const phases = checker ? phasesOf(checker.rules) : [];
+  const phase = settings.phase && phases.includes(settings.phase) ? settings.phase : undefined;
+  const venueFindings = useVenueCheck({
+    projectPath,
+    path,
+    text,
+    files,
+    mainFile: props.mainFile,
+    checker,
+    phase,
+    pages,
+  });
   const report = useMemo(
     () =>
       checkManuscript({
@@ -117,12 +153,10 @@ export function ManuscriptDialog(props: Props) {
         language,
         files,
         citationKeys,
-        wordLimit: settings.wordLimit,
-        pageLimit: settings.pageLimit,
-        anonymous: settings.anonymous,
-        pages,
+        // With a venue, its rules (and phase) decide whether the paper must be anonymous.
+        anonymous: !checker && settings.anonymous,
       }),
-    [path, text, language, files, citationKeys, settings, pages],
+    [path, text, language, files, citationKeys, checker, settings.anonymous],
   );
   const update = (change: Parameters<typeof updateManuscript>[2]) =>
     updateManuscript(projectPath, path, change);
@@ -187,37 +221,139 @@ export function ManuscriptDialog(props: Props) {
           {tab === "checks" ? (
             <>
               {section(
-                t("manuscript.limits"),
+                t("manuscript.venue.title"),
                 <div className="space-y-2 rounded-md border border-border p-3">
-                  <NumberField
-                    key="wordLimit"
-                    label={t("manuscript.wordLimit")}
-                    value={settings.wordLimit}
-                    onChange={(wordLimit) => update({ wordLimit })}
-                  />
-                  {language === "latex" && (
-                    <NumberField
-                      key="pageLimit"
-                      label={t("manuscript.pageLimit")}
-                      value={settings.pageLimit}
-                      onChange={(pageLimit) => update({ pageLimit })}
-                    />
+                  {language === "markdown" ? (
+                    <p className="text-[11px] leading-relaxed text-muted">
+                      {t("manuscript.venue.latexOnly")}
+                    </p>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <label htmlFor={venueId} className="sr-only">
+                          {t("manuscript.venue.title")}
+                        </label>
+                        <select
+                          id={venueId}
+                          className="settings-control min-w-0 flex-1"
+                          value={checker?.id ?? ""}
+                          disabled={!checkers}
+                          onChange={(event) =>
+                            update({ venue: event.target.value || undefined, phase: undefined })
+                          }
+                        >
+                          <option value="">{t("manuscript.venue.none")}</option>
+                          {checkers?.map((entry) => (
+                            <option key={entry.id} value={entry.id}>
+                              {typeof entry.rules.venue === "string" && entry.rules.venue
+                                ? entry.rules.venue
+                                : entry.name}
+                            </option>
+                          ))}
+                        </select>
+                        {phases.length > 0 && (
+                          <>
+                            <label htmlFor={phaseId} className="sr-only">
+                              {t("manuscript.venue.phase")}
+                            </label>
+                            <select
+                              id={phaseId}
+                              className="settings-control w-32"
+                              value={phase ?? ""}
+                              onChange={(event) =>
+                                update({ phase: event.target.value || undefined })
+                              }
+                            >
+                              <option value="">
+                                {t("manuscript.venue.defaultPhase", {
+                                  phase: String(checker?.rules.default_phase ?? phases[0] ?? ""),
+                                })}
+                              </option>
+                              {phases.map((name) => (
+                                <option key={name} value={name}>
+                                  {name}
+                                </option>
+                              ))}
+                            </select>
+                          </>
+                        )}
+                      </div>
+                      {checkers && checkers.length === 0 && (
+                        <p className="text-[11px] leading-relaxed text-muted">
+                          {t("manuscript.venue.noCheckers")}{" "}
+                          {props.onOpenSkills && (
+                            <button
+                              type="button"
+                              className="text-accent hover:underline"
+                              onClick={() => {
+                                onClose();
+                                props.onOpenSkills?.();
+                              }}
+                            >
+                              {t("manuscript.venue.openSkills")}
+                            </button>
+                          )}
+                        </p>
+                      )}
+                    </>
                   )}
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-[13px]">
-                      {t("manuscript.anonymous")}
-                      <span className="block text-[11px] text-muted">
-                        {t("manuscript.anonymousDesc")}
+                  {!checker && (
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-[13px]">
+                        {t("manuscript.anonymous")}
+                        <span className="block text-[11px] text-muted">
+                          {t("manuscript.anonymousDesc")}
+                        </span>
                       </span>
-                    </span>
-                    <Switch
-                      aria-label={t("manuscript.anonymous")}
-                      checked={!!settings.anonymous}
-                      onCheckedChange={(anonymous) => update({ anonymous })}
-                    />
-                  </div>
+                      <Switch
+                        aria-label={t("manuscript.anonymous")}
+                        checked={!!settings.anonymous}
+                        onCheckedChange={(anonymous) => update({ anonymous })}
+                      />
+                    </div>
+                  )}
                 </div>,
               )}
+              {checker &&
+                section(
+                  t("manuscript.venue.results", {
+                    venue: String(checker.rules.venue ?? checker.name),
+                  }),
+                  <>
+                    {venueFindings ? (
+                      <VenueFindings
+                        findings={venueFindings}
+                        path={path}
+                        onGoToLine={(line) => goToLine(line)}
+                      />
+                    ) : (
+                      <p className="text-xs text-muted">{t("manuscript.venue.running")}</p>
+                    )}
+                    {props.onFullCheck && (
+                      <div className="flex items-center gap-3 pt-1">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-secondary flex-shrink-0"
+                          onClick={() => {
+                            onClose();
+                            props.onFullCheck?.({
+                              skillId: checker.id,
+                              skillName: checker.name,
+                              phase,
+                              main: venueMainFile(path, text, props.mainFile),
+                              pdf,
+                            });
+                          }}
+                        >
+                          {t("manuscript.venue.fullCheck")}
+                        </button>
+                        <span className="text-[11px] leading-relaxed text-muted">
+                          {t("manuscript.venue.fullCheckDesc")}
+                        </span>
+                      </div>
+                    )}
+                  </>,
+                )}
               {section(
                 t("manuscript.issuesTitle", { count: report.issues.length }),
                 report.issues.length === 0 ? (

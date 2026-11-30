@@ -3,6 +3,12 @@ import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { findCitations } from "./citations";
+import {
+  applyLatexTemplate,
+  isDocumentTemplate,
+  loadedPackages,
+  templateCiteCommand,
+} from "./latex-template";
 import { frontMatter } from "./render";
 
 type Node = {
@@ -26,7 +32,10 @@ export type LatexOptions = {
   citeCommand?: string;
   /** `.bib` files as the output should name them, without the extension. */
   bibliographies?: readonly string[];
-  /** A template with `$body$` (Pandoc) where the converted text goes. */
+  /**
+   * A Pandoc template with `$body$` where the converted text goes, or a venue's whole sample
+   * document (from its author kit), whose preamble and bibliography style are kept.
+   */
   template?: string;
 };
 
@@ -101,6 +110,8 @@ class Writer {
   constructor(
     private readonly cite: string,
     root: Node,
+    /** Without hyperref (some venues forbid it), links become footnotes. */
+    private readonly hyperref = true,
   ) {
     for (const child of root.children ?? [])
       if (child.type === "footnoteDefinition" && child.identifier)
@@ -128,7 +139,7 @@ class Writer {
       case "break":
         return "\\\\\n";
       case "link":
-        return `\\href{${(node.url ?? "").replace(/[%#\\{}]/g, "\\$&")}}{${this.inline(node.children)}}`;
+        return this.link(node);
       case "image":
         return `\\includegraphics{${node.url ?? ""}}`;
       case "footnoteReference": {
@@ -140,6 +151,15 @@ class Writer {
       default:
         return this.inline(node.children);
     }
+  }
+
+  private link(node: Node): string {
+    const url = node.url ?? "";
+    const text = this.inline(node.children);
+    if (this.hyperref) return `\\href{${url.replace(/[%#\\{}]/g, "\\$&")}}{${text}}`;
+    // \url cannot take % or # inside another command's argument.
+    const shown = /[%#\\{}]/.test(url) ? `\\texttt{${escapeLatex(url)}}` : `\\url{${url}}`;
+    return text === escapeLatex(url) ? shown : `${text}\\footnote{${shown}}`;
   }
 
   blocks(nodes: readonly Node[] = []): string {
@@ -280,6 +300,15 @@ $bibliography$
 \\end{document}
 `;
 
+/** Packages the converted text needs, by the commands it uses. */
+const NEEDED_PACKAGES: readonly [RegExp, string][] = [
+  [/\\begin\{equation|\\text\{/, "amsmath"],
+  [/\\boxtimes|\\square/, "amssymb"],
+  [/\\includegraphics/, "graphicx"],
+  [/\\toprule/, "booktabs"],
+  [/\\url\{/, "url"],
+];
+
 /**
  * Converts a Markdown manuscript to LaTeX: sections, emphasis, lists, tables, figures, math,
  * footnotes, citations (`\\cite`) and pandoc-crossref references (`\\ref`). Without a
@@ -287,16 +316,44 @@ $bibliography$
  */
 export function markdownToLatex(markdown: string, options: LatexOptions = {}): string {
   const { body, meta } = frontMatter(markdown);
-  const cite = /^[a-zA-Z]+$/.test(options.citeCommand ?? meta["cite-command"] ?? "")
-    ? (options.citeCommand ?? meta["cite-command"] ?? "cite")
-    : "cite";
+  const venue =
+    options.template && isDocumentTemplate(options.template) ? options.template : undefined;
+  const requested = options.citeCommand ?? meta["cite-command"];
+  const cite =
+    requested && /^[a-zA-Z]+$/.test(requested)
+      ? requested
+      : venue
+        ? templateCiteCommand(venue)
+        : "cite";
+  const hyperref = !venue || loadedPackages(venue).includes("hyperref");
   const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
   const tree = parser.runSync(parser.parse(labelledEquations(body))) as Node;
-  const text = new Writer(cite, tree).blocks(tree.children);
+  const text = new Writer(cite, tree, hyperref).blocks(tree.children);
+  const author = meta.author ? escapeLatex(meta.author).replace(/, /g, " \\and ") : undefined;
+  const bibliographies = options.bibliographies ?? [];
+
+  if (venue) {
+    const loaded = new Set(loadedPackages(venue));
+    const packages = NEEDED_PACKAGES.filter(
+      ([pattern, name]) => pattern.test(text) && !loaded.has(name),
+    ).map(([, name]) => `\\usepackage{${name}}`);
+    return applyLatexTemplate(
+      venue,
+      {
+        title: meta.title ? escapeLatex(meta.title) : undefined,
+        author,
+        abstract: meta.abstract ? escapeLatex(meta.abstract) : undefined,
+        body: text,
+        bibliographies,
+      },
+      packages.join("\n"),
+    );
+  }
+
   const title = meta.title
     ? [
         `\\title{${escapeLatex(meta.title)}}`,
-        meta.author ? `\\author{${escapeLatex(meta.author).replace(/, /g, " \\and ")}}` : "",
+        author ? `\\author{${author}}` : "",
         meta.date ? `\\date{${escapeLatex(meta.date)}}` : "",
       ]
         .filter(Boolean)
@@ -305,7 +362,6 @@ export function markdownToLatex(markdown: string, options: LatexOptions = {}): s
   const abstract = meta.abstract
     ? `\\begin{abstract}\n${escapeLatex(meta.abstract)}\n\\end{abstract}\n\n`
     : "";
-  const bibliographies = options.bibliographies ?? [];
   const bibliography = bibliographies.length
     ? `\\bibliographystyle{plain}\n\\bibliography{${bibliographies.join(",")}}`
     : "";

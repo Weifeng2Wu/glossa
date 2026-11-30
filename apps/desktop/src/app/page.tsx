@@ -89,6 +89,7 @@ import {
   usePdfDrop,
 } from "@/features/library";
 import {
+  type FullCheckRequest,
   MANUSCRIPT_EVENT,
   ManuscriptDialog,
   type ManuscriptTab,
@@ -139,7 +140,7 @@ import { useTauriDaemon } from "@/lib/tauri";
 import { type ResizablePanel, usePanelResize } from "@/lib/use-panel-resize";
 import type { EditorSelection, PdfExcerpt, SelectionAttachment } from "@/types/editor-selection";
 
-type SettingsTab = "general" | "agent" | "translation";
+type SettingsTab = "general" | "agent" | "translation" | "skills";
 
 const COMPACT_WIDTH = 1100;
 const REVIEWABLE = /(?:\.(tex|bib|cls|sty|md|txt|csv|excalidraw)|\.poster\.json)$/i;
@@ -838,6 +839,12 @@ export default function EditorPage() {
   }, [daemon.setProject, projectPath, recentProjects.loaded, recentProjects.projects]);
 
   /** Manuscript actions for shortcuts; set once the document being written is known. */
+  const updateEditorSettings = editorSettings.updateSettings;
+  const focusModeOn = settings.focusMode;
+  const toggleFocusMode = useCallback(
+    () => updateEditorSettings({ focusMode: !focusModeOn }),
+    [updateEditorSettings, focusModeOn],
+  );
   const manuscriptActions = useRef<{ exportDraft?: () => void; check?: () => void }>({});
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -886,7 +893,9 @@ export default function EditorPage() {
                                   ? manuscriptActions.current.exportDraft
                                   : pressed("checkManuscript")
                                     ? manuscriptActions.current.check
-                                    : null;
+                                    : pressed("focusMode")
+                                      ? toggleFocusMode
+                                      : null;
       if (!action) return;
       event.preventDefault();
       // Keep the focused editor from also handling the combination.
@@ -905,6 +914,7 @@ export default function EditorPage() {
     compileProject,
     editor.close,
     showSidebarTab,
+    toggleFocusMode,
   ]);
 
   // ── Editor area ───────────────────────────────────────────────────────────
@@ -1086,9 +1096,30 @@ export default function EditorPage() {
   const [exportPath, setExportPath] = useState<string | null>(null);
   const markdownDraft = manuscriptPath && documentLanguage === "markdown" ? manuscriptPath : null;
   manuscriptActions.current = {
-    exportDraft: markdownDraft ? () => setExportPath(markdownDraft) : undefined,
+    exportDraft: manuscriptPath ? () => setExportPath(manuscriptPath) : undefined,
     check: manuscriptPath ? () => setManuscriptTab("checks") : undefined,
   };
+  /** Enables the venue's skill for the Agent and drafts the full-check request for review. */
+  const setAgentConfig = academicAgent.setConfig;
+  const runFullCheck = useCallback(
+    (request: FullCheckRequest) => {
+      setAgentConfig((config) =>
+        config.skillIds.includes(request.skillId)
+          ? config
+          : { ...config, skillIds: [...config.skillIds, request.skillId] },
+      );
+      setPendingAgentMessage(
+        t("manuscript.venue.agentPrompt", {
+          skill: request.skillName,
+          phase: request.phase ?? t("manuscript.venue.defaultPhaseShort"),
+          main: request.main,
+          pdf: request.pdf ?? t("manuscript.venue.notCompiled"),
+        }),
+      );
+      setShowAgent(true);
+    },
+    [setAgentConfig, t],
+  );
   const exportImage = useCallback(
     (source: string) => {
       if (!exportPath || !projectPath) return undefined;
@@ -1170,7 +1201,9 @@ export default function EditorPage() {
   const commands: PaletteCommand[] = [
     ...(markdownDraft
       ? [command("exportManuscript", () => setExportPath(markdownDraft), "exportManuscript")]
-      : []),
+      : manuscriptPath && documentLanguage === "latex"
+        ? [command("convertLatexTemplate", () => setExportPath(manuscriptPath), "exportManuscript")]
+        : []),
     ...(projectPath
       ? [
           command("libraryHealth", () => openInLibrary({ dialog: "health" })),
@@ -1183,6 +1216,7 @@ export default function EditorPage() {
           }),
         ]
       : []),
+    command("toggleFocusMode", toggleFocusMode, "focusMode"),
     ...(manuscriptPath
       ? [
           command("checkManuscript", () => setManuscriptTab("checks"), "checkManuscript"),
@@ -1676,6 +1710,7 @@ export default function EditorPage() {
         document={activeDocument && documentStats ? documentStats : null}
         progress={writingProgress}
         onOpenProgress={() => setManuscriptTab("progress")}
+        onOpenChecks={manuscriptPath ? () => setManuscriptTab("checks") : undefined}
         unsaved={editor.unsaved}
         onOpenGit={() => showSidebarTab("git")}
         onOpenOutline={() => showSidebarTab("outline")}
@@ -1846,8 +1881,11 @@ export default function EditorPage() {
               ? compiledPdfPath(manuscriptPath)
               : undefined
           }
+          mainFile={latexSettings.settings.mainFile || undefined}
           initialTab={manuscriptTab}
           onGoToLine={(line) => setGoTo({ path: manuscriptPath, line })}
+          onFullCheck={runFullCheck}
+          onOpenSkills={() => setSettingsTab("skills")}
           onClose={() => setManuscriptTab(null)}
         />
       )}
@@ -1858,6 +1896,7 @@ export default function EditorPage() {
           markdown={bufferMap.get(exportPath) ?? ""}
           bibliographies={[...new Set(bibliography.map((entry) => entry.source))]}
           resolveImage={exportImage}
+          projectFiles={projectFiles}
           onClose={() => setExportPath(null)}
         />
       )}

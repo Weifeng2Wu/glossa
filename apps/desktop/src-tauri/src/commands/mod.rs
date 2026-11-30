@@ -10,6 +10,7 @@ pub mod fonts;
 pub mod git;
 pub mod grammar;
 pub mod latex;
+pub mod latex_template;
 pub mod layout_parser;
 pub mod library;
 pub mod pdf_notes;

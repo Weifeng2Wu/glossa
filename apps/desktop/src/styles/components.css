@@ -230,6 +230,56 @@ kbd {
     "calt" 0;
 }
 
+/*
+ * Focus mode: while typing, text outside the paragraph being written is dimmed
+ * (features/editor/lib/focus-mode.ts sets the variables on .lines-content). Registered and
+ * inherited so they transition on the content layer and reach the layers inside it. Only
+ * the text layer is masked; indent guides fade as a whole with the strength.
+ */
+@property --focus-top {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --focus-bottom {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --focus-strength {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+.monaco-editor .lines-content.focus-mode {
+  --focus-line: 20px;
+  transition:
+    --focus-top 220ms ease-out,
+    --focus-bottom 220ms ease-out,
+    --focus-strength 400ms ease;
+}
+.monaco-editor .lines-content.focus-mode > .view-lines {
+  mask-image: linear-gradient(
+    to bottom,
+    rgb(0 0 0 / calc(1 - var(--focus-strength) * 0.7))
+      calc(var(--focus-top) - var(--focus-line) * 0.4),
+    rgb(0 0 0) var(--focus-top),
+    rgb(0 0 0) var(--focus-bottom),
+    rgb(0 0 0 / calc(1 - var(--focus-strength) * 0.7))
+      calc(var(--focus-bottom) + var(--focus-line) * 0.4)
+  );
+  mask-repeat: no-repeat;
+}
+.monaco-editor .lines-content.focus-mode .core-guide,
+.monaco-editor .lines-content.focus-mode .focus-outside {
+  opacity: calc(1 - var(--focus-strength) * 0.7);
+}
+@media (prefers-reduced-motion: reduce) {
+  .monaco-editor .lines-content.focus-mode {
+    transition: none;
+  }
+}
+
 /* Reverse-search / SyncTeX jump target in the editor gutter. */
 .synctex-line-highlight {
   background-color: color-mix(in srgb, var(--accent) 24%, transparent);

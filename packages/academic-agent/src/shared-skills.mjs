@@ -5,6 +5,25 @@ import { changeMarketSkill, importSkill, marketCatalog } from "./market.mjs";
 import { venueFactoryContext } from "./venue-factory.mjs";
 import { readRequirementZip } from "./zip-skills.mjs";
 
+/** Venue format-check skills (those carrying a `rules.json`) with their rules, verified. */
+async function venueCheckers(library) {
+  const checkers = [];
+  for (const skill of library.registry.skills) {
+    if (!skill.resources?.some((resource) => resource.path === "rules.json")) continue;
+    try {
+      const selection = library.select([skill.id]);
+      await selection.load(skill.id);
+      const { content } = await selection.resource(skill.id, "rules.json");
+      const rules = JSON.parse(content);
+      if (rules && typeof rules === "object" && !Array.isArray(rules))
+        checkers.push({ id: skill.id, name: skill.name, rules });
+    } catch {
+      // A changed or malformed skill is left out; the skills page reports it.
+    }
+  }
+  return checkers;
+}
+
 export async function sharedSkills(directory, request) {
   if (request.type === "format_factory_context") return venueFactoryContext();
   if (request.type === "format_requirements_zip") return readRequirementZip(request.data);
@@ -23,6 +42,7 @@ export async function sharedSkills(directory, request) {
     library = await importGitHubSkill(directory, request.url);
   else if (request.type === "skill_install")
     library = await changeMarketSkill(directory, request.skillId, request.install);
+  else if (request.type === "venue_checkers") return { checkers: await venueCheckers(library) };
   else if (request.type === "skill_preview")
     return library.select([request.skillId]).load(request.skillId);
   else if (request.type === "context") {

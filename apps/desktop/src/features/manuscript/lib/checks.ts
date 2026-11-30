@@ -26,9 +26,7 @@ export type IssueKind =
   | "uncitedCapture"
   | "unknownCitation"
   | "todo"
-  | "anonymity"
-  | "wordLimit"
-  | "pageLimit";
+  | "anonymity";
 
 export type Issue = { kind: IssueKind; line?: number; detail: string };
 
@@ -40,10 +38,6 @@ export type CheckOptions = {
   files: readonly string[];
   /** Citation keys of the project bibliographies. */
   citationKeys: ReadonlySet<string>;
-  wordLimit?: number;
-  pageLimit?: number;
-  /** Pages of the compiled PDF, when known. */
-  pages?: number;
   /** Double-blind review: flag anything that identifies the authors. */
   anonymous?: boolean;
 };
@@ -182,8 +176,8 @@ const IDENTIFYING = [
 
 /**
  * Pre-submission checks for a LaTeX or Markdown manuscript: cross-references, figures,
- * tables and equations, image files, citations, leftover TODOs, length limits and, for
- * double-blind review, anything that identifies the authors.
+ * tables and equations, image files, citations, leftover TODOs and, for double-blind
+ * review, anything that identifies the authors. Venue rules are checked by `venue-checks`.
  */
 export function checkManuscript(options: CheckOptions): ManuscriptReport {
   const { text, language } = options;
@@ -244,11 +238,7 @@ export function checkManuscript(options: CheckOptions): ManuscriptReport {
         });
     }
   const words = countWords(text, language);
-  if (options.wordLimit && words > options.wordLimit)
-    issues.push({ kind: "wordLimit", detail: `${words} / ${options.wordLimit}` });
-  if (options.pageLimit && options.pages && options.pages > options.pageLimit)
-    issues.push({ kind: "pageLimit", detail: `${options.pages} / ${options.pageLimit}` });
-  // One entry per distinct problem, in reading order; limits, which have no line, last.
+  // One entry per distinct problem, in reading order.
   const unique = [
     ...new Map(
       issues.map((issue) => [`${issue.kind}-${issue.line}-${issue.detail}`, issue]),

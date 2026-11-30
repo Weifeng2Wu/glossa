@@ -7,6 +7,7 @@ import {
   CircleNotchIcon,
   CloudCheckIcon,
   GitBranchIcon,
+  ListChecksIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { type ReactNode, useSyncExternalStore } from "react";
@@ -28,6 +29,8 @@ type Props = {
   unsaved: boolean;
   onOpenGit: () => void;
   onOpenProgress?: () => void;
+  /** Opens the pre-submission checks; shown while a manuscript is open. */
+  onOpenChecks?: () => void;
   onOpenOutline: () => void;
   /** Shows where the citations are: the library, or the first missing one. */
   onOpenCitations: () => void;
@@ -74,6 +77,7 @@ export function StatusBar({
   unsaved,
   onOpenGit,
   onOpenProgress,
+  onOpenChecks,
   onOpenOutline,
   onOpenCitations,
   onCompile,
@@ -164,6 +168,12 @@ export function StatusBar({
         {document && document.citations > 0 && (
           <Segment hint={t("workbench.status.citationsHint")} onClick={onOpenCitations}>
             {t("workbench.status.citations", { count: document.citations })}
+          </Segment>
+        )}
+        {onOpenChecks && (
+          <Segment hint={t("workbench.status.checksHint")} onClick={onOpenChecks}>
+            <ListChecksIcon className={icon} aria-hidden="true" />
+            {t("workbench.status.checks")}
           </Segment>
         )}
         {progress && (progress.written !== 0 || !!progress.goal) && (

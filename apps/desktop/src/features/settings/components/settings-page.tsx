@@ -1053,6 +1053,47 @@ export function SettingsPage({
                         />
                       </SettingRow>
 
+                      <SettingRow
+                        label={t("settings.display.focusMode")}
+                        description={t("settings.display.focusModeDesc")}
+                      >
+                        <Switch
+                          aria-label={t("settings.display.focusMode")}
+                          checked={editorSettings.focusMode}
+                          onCheckedChange={(v) => onUpdateEditorSettings({ focusMode: v })}
+                        />
+                      </SettingRow>
+
+                      {editorSettings.focusMode && (
+                        <>
+                          <SettingSelect
+                            label={t("settings.display.focusUnit")}
+                            value={editorSettings.focusUnit}
+                            onChange={(v) =>
+                              onUpdateEditorSettings({
+                                focusUnit: v === "sentence" ? "sentence" : "paragraph",
+                              })
+                            }
+                            options={[
+                              { value: "paragraph", label: t("settings.display.focusParagraph") },
+                              { value: "sentence", label: t("settings.display.focusSentence") },
+                            ]}
+                          />
+                          <SettingRow
+                            label={t("settings.display.typewriterScrolling")}
+                            description={t("settings.display.typewriterScrollingDesc")}
+                          >
+                            <Switch
+                              aria-label={t("settings.display.typewriterScrolling")}
+                              checked={editorSettings.typewriterScrolling}
+                              onCheckedChange={(v) =>
+                                onUpdateEditorSettings({ typewriterScrolling: v })
+                              }
+                            />
+                          </SettingRow>
+                        </>
+                      )}
+
                       <SettingSelect
                         label={t("settings.display.cursorStyle")}
                         value={editorSettings.cursorStyle}

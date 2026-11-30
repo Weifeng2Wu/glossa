@@ -58,6 +58,9 @@ export function migrateSettings(parsed: Record<string, unknown>): EditorSettings
     typeof parsed.gitAutoBackupEnabled === "boolean"
       ? parsed.gitAutoBackupEnabled
       : DEFAULT_EDITOR_SETTINGS.gitAutoBackupEnabled;
+  settings.focusMode = parsed.focusMode !== false;
+  settings.focusUnit = parsed.focusUnit === "sentence" ? "sentence" : "paragraph";
+  settings.typewriterScrolling = parsed.typewriterScrolling === true;
   settings.gitAutoBackupPush =
     typeof parsed.gitAutoBackupPush === "boolean"
       ? parsed.gitAutoBackupPush

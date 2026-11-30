@@ -64,3 +64,24 @@ test("the standalone skill service accepts stdin JSON with no model SDK", async 
   assert.equal(status, 0);
   assert.deepEqual(JSON.parse(output), { skills: [], market: [] });
 });
+
+test("venue checkers list skills with rules.json and skip ones whose rules changed", async (context) => {
+  const { root, source } = await fixture(context);
+  await sharedSkills(root, { type: "skill_import", sourcePath: source });
+  const venue = await mkdtemp(path.join(os.tmpdir(), "glossa-venue-"));
+  context.after(() => rm(venue, { recursive: true, force: true }));
+  await writeFile(
+    path.join(venue, "SKILL.md"),
+    "---\nname: ICLR 2027 format check\ndescription: Venue checker\n---\nRun the engine.",
+  );
+  const rules = { venue: "ICLR 2027", tex: { packages_forbidden: ["geometry"] } };
+  await writeFile(path.join(venue, "rules.json"), JSON.stringify(rules));
+  const imported = await sharedSkills(root, { type: "skill_import", sourcePath: venue });
+  const id = imported.skills.find((skill) => skill.name === "ICLR 2027 format check").id;
+
+  const { checkers } = await sharedSkills(root, { type: "venue_checkers" });
+  assert.deepEqual(checkers, [{ id, name: "ICLR 2027 format check", rules }]);
+
+  await writeFile(path.join(root, id, "rules.json"), "{}");
+  assert.deepEqual(await sharedSkills(root, { type: "venue_checkers" }), { checkers: [] });
+});

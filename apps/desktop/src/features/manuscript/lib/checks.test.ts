@@ -34,7 +34,6 @@ describe("checkManuscript", () => {
       files: ["paper/figures/a.pdf", "images/vaswani-p3.png"],
       citationKeys: new Set(["known"]),
       anonymous: true,
-      wordLimit: 10,
     });
     expect(
       report.objects.map(({ kind, number, label, caption, references }) => [
@@ -61,7 +60,6 @@ describe("checkManuscript", () => {
       "unknownCitation:unknown",
       "todo:\\todo",
       "anonymity:our previous work",
-      `wordLimit:${report.words} / 10`,
     ]);
   });
 
@@ -104,19 +102,5 @@ describe("checkManuscript", () => {
       "missingFile:img/none.png",
       "unreferenced:eq:x",
     ]);
-  });
-
-  it("checks the page limit against the compiled PDF", () => {
-    const base = {
-      path: "a.tex",
-      text: "x",
-      language: "latex" as const,
-      files: [],
-      citationKeys: new Set<string>(),
-    };
-    expect(checkManuscript({ ...base, pageLimit: 8, pages: 9 }).issues).toEqual([
-      { kind: "pageLimit", detail: "9 / 8" },
-    ]);
-    expect(checkManuscript({ ...base, pageLimit: 8 }).issues).toEqual([]);
   });
 });

@@ -16,6 +16,7 @@ export const SHORTCUTS = [
   { id: "compile", category: "writing", scope: "app", default: "Mod+Shift+B" },
   { id: "exportManuscript", category: "writing", scope: "app", default: "Mod+Alt+E" },
   { id: "checkManuscript", category: "writing", scope: "app", default: "Mod+Alt+K" },
+  { id: "focusMode", category: "writing", scope: "app", default: "Mod+Alt+Z" },
   { id: "comment", category: "writing", scope: "latex", default: "Mod+/" },
   { id: "bold", category: "markdown", scope: "markdown", default: "Mod+B" },
   { id: "italic", category: "markdown", scope: "markdown", default: "Mod+I" },

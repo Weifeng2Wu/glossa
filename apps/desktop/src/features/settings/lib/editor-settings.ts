@@ -40,6 +40,12 @@ export interface EditorSettings {
   lineNumbers: "on" | "off" | "relative" | "interval";
   renderWhitespace: "none" | "boundary" | "selection" | "trailing" | "all";
   smoothScrolling: boolean;
+  /** Fade the text around the line being written. */
+  focusMode: boolean;
+  /** What focus mode keeps clear. */
+  focusUnit: "paragraph" | "sentence";
+  /** In focus mode, keep the cursor's row in the middle while writing. */
+  typewriterScrolling: boolean;
   cursorBlinking: "blink" | "smooth" | "phase" | "expand" | "solid";
   cursorStyle: "line" | "block" | "underline" | "line-thin" | "block-outline" | "underline-thin";
 
@@ -98,6 +104,9 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   lineNumbers: "on",
   renderWhitespace: "selection",
   smoothScrolling: true,
+  focusMode: true,
+  focusUnit: "paragraph",
+  typewriterScrolling: false,
   cursorBlinking: "smooth",
   cursorStyle: "line",
 

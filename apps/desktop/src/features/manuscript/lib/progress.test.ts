@@ -35,12 +35,12 @@ describe("writing progress", () => {
   });
 
   it("keeps settings and history together and rejects nonsense", () => {
-    updateManuscript("/p", "b.tex", { goal: 8000, wordLimit: -3, anonymous: true });
+    updateManuscript("/p", "b.tex", { goal: -3, venue: "iclr-2027-format-check", anonymous: true });
     recordWords("/p", "b.tex", 10, new Date(2026, 0, 1));
     expect(manuscriptSettings("/p", "b.tex")).toEqual({
-      goal: 8000,
-      wordLimit: undefined,
-      pageLimit: undefined,
+      goal: undefined,
+      venue: "iclr-2027-format-check",
+      phase: undefined,
       anonymous: true,
       history: { "2026-01-01": 10 },
     });

@@ -1,6 +1,10 @@
 // Manuscript feature — pre-submission checks, the figure and table inventory, writing progress.
 
-export { ManuscriptDialog, type ManuscriptTab } from "./components/manuscript-dialog";
+export {
+  type FullCheckRequest,
+  ManuscriptDialog,
+  type ManuscriptTab,
+} from "./components/manuscript-dialog";
 export { VersionsDialog } from "./components/versions-dialog";
 export { checkManuscript } from "./lib/checks";
 export {

@@ -26,6 +26,7 @@ import { useWritingChecks } from "@/features/writing-checks";
 import type { EditorSelection } from "@/types/editor-selection";
 import { clearActiveEditor, reportCursor, setActiveEditor } from "../lib/active-editor";
 import { type BibliographyEntry, missingCitations } from "../lib/bibliography";
+import { attachFocusMode } from "../lib/focus-mode";
 import { unclosedEnvironment, wrapEdit } from "../lib/latex-editing";
 import { bindBibliography } from "../monaco/citation-completion";
 import { registerMarkdownLanguage } from "../monaco/markdown";
@@ -298,6 +299,17 @@ export const MonacoEditor = memo(function MonacoEditor({
       for (const action of actions) action.dispose();
     };
   }, [editorReady, t, keyboardShortcuts]);
+
+  // Focus mode fades the text around the lines being written.
+  const focusMode = editorSettings?.focusMode ?? true;
+  const focusUnit = editorSettings?.focusUnit ?? "paragraph";
+  const typewriter = focusMode && (editorSettings?.typewriterScrolling ?? false);
+  useEffect(() => {
+    const instance = editorRef.current;
+    if (!editorReady || !instance || !focusMode) return;
+    const focus = attachFocusMode(instance, { unit: focusUnit, typewriter });
+    return () => focus.dispose();
+  }, [editorReady, focusMode, focusUnit, typewriter]);
 
   // Enter after `\begin{name}` adds the matching `\end{name}` and leaves the caret between.
   useEffect(() => {
@@ -737,7 +749,8 @@ export const MonacoEditor = memo(function MonacoEditor({
             scale: editorSettings?.minimap?.scale ?? 1,
             showSlider: editorSettings?.minimap?.showSlider ?? "mouseover",
           },
-          scrollBeyondLastLine: false,
+          // Typewriter scrolling needs room to bring the last lines to the middle.
+          scrollBeyondLastLine: typewriter,
           smoothScrolling: editorSettings?.smoothScrolling ?? true,
           cursorBlinking: editorSettings?.cursorBlinking ?? "smooth",
           cursorSmoothCaretAnimation: "on",
@@ -760,7 +773,9 @@ export const MonacoEditor = memo(function MonacoEditor({
           guides: {
             bracketPairs: false,
             bracketPairsHorizontal: false,
-            indentation: true,
+            // In Markdown and plain text, indentation is list continuation, not structure, and
+            // the guides run on through every blank line below it.
+            indentation: monacoLanguage !== "markdown" && monacoLanguage !== "plaintext",
             highlightActiveIndentation: true,
           },
           suggest: {

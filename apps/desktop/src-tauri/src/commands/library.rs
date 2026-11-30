@@ -25,18 +25,16 @@ pub struct ImportedPaper {
     pub relative_path: String,
 }
 
-fn project_relative(path: &Path) -> String {
+pub(crate) fn project_relative(path: &Path) -> String {
     path.components()
         .map(|part| part.as_os_str().to_string_lossy().into_owned())
         .collect::<Vec<_>>()
         .join("/")
 }
 
-fn safe_stem(source: &Path) -> String {
-    let stem: String = source
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or_default()
+/// A file-system-safe name: letters, digits, `-`, `_` and `.`, at most 80 characters.
+pub(crate) fn safe_name(name: &str, fallback: &str) -> String {
+    let name: String = name
         .chars()
         .map(|character| {
             if character.is_alphanumeric() || matches!(character, '-' | '_' | '.') {
@@ -47,12 +45,22 @@ fn safe_stem(source: &Path) -> String {
         })
         .take(80)
         .collect();
-    let stem = stem.trim_matches(|character| character == '-' || character == '.');
-    if stem.is_empty() {
-        "paper".into()
+    let name = name.trim_matches(|character| character == '-' || character == '.');
+    if name.is_empty() {
+        fallback.into()
     } else {
-        stem.into()
+        name.into()
     }
+}
+
+fn safe_stem(source: &Path) -> String {
+    safe_name(
+        source
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or_default(),
+        "paper",
+    )
 }
 
 /// Copies a user-selected PDF into `papers/`; PDFs already in the project stay in place.

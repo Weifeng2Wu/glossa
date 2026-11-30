@@ -3,6 +3,7 @@ import { parseBibliographyRecords } from "@/features/editor/lib/bibliography";
 import { markdownRelativePath } from "@/features/editor/lib/markdown";
 import { pathSync } from "@/lib/path";
 import { markdownToLatex } from "./latex";
+import { convertLatexTemplate, isDocumentTemplate } from "./latex-template";
 import { frontMatter, renderManuscript } from "./render";
 import {
   builtInStyleXml,
@@ -25,9 +26,21 @@ export type ExportRequest = {
   referencesTitle: string;
   /** How the preview resolves an image source to a URL the app can display. */
   resolveImage: (source: string) => string | undefined;
+  /** Project-relative LaTeX template chosen in the dialog; front matter overrides it. */
+  latexTemplate?: string;
+  /** Every project file, project-relative; a template's style files are found among them. */
+  projectFiles: readonly string[];
 };
 
-export type ExportResult = { path?: string; missing: string[] };
+export type ExportResult = {
+  path?: string;
+  /** Citation keys not found in any bibliography. */
+  missing: string[];
+  /** Template style files that could not be copied beside the output. */
+  uncopied?: string[];
+  /** Packages the original loaded that the new template does not (commented out). */
+  packages?: string[];
+};
 
 const readProjectFile = (projectPath: string, path: string) =>
   invoke<string>("read_file", { path: pathSync.join(projectPath, path) });
@@ -67,38 +80,129 @@ function printDocument(html: string): Promise<void> {
   });
 }
 
+const inDirectory = (directory: string, name: string) =>
+  directory && directory !== "." ? `${directory}/${name}` : name;
+
+type ProjectText = { path: string; text: string };
+
 /** A project file named in the front matter, beside the document or from the project root. */
-function readBeside(request: ExportRequest, path: string) {
-  const directory = pathSync.dirname(request.filePath);
-  const beside = directory && directory !== "." ? `${directory}/${path}` : path;
-  return readProjectFile(request.projectPath, beside).catch(() =>
-    readProjectFile(request.projectPath, path),
+function readBesideFile(
+  request: Pick<ExportRequest, "projectPath" | "filePath">,
+  path: string,
+): Promise<ProjectText> {
+  const beside = inDirectory(pathSync.dirname(request.filePath), path);
+  const read = (candidate: string) =>
+    readProjectFile(request.projectPath, candidate).then((text) => ({ path: candidate, text }));
+  return read(beside).catch(() => read(path));
+}
+
+const readBeside = (request: ExportRequest, path: string) =>
+  readBesideFile(request, path).then((file) => file.text);
+
+const SUPPORT_FILE = /\.(sty|cls|bst|bbx|cbx|clo|cfg)$/i;
+
+/**
+ * Copies the style files beside a venue template (its `.sty`, `.cls`, `.bst`…) to the
+ * output's folder so the output compiles there. Files already present are left alone.
+ * Returns the names that could not be copied.
+ */
+async function copySupportFiles(
+  projectPath: string,
+  template: string,
+  output: string,
+  projectFiles: readonly string[],
+): Promise<string[]> {
+  const from = pathSync.dirname(template);
+  const to = pathSync.dirname(output);
+  if (from === to) return [];
+  const present = new Set(projectFiles);
+  const failed: string[] = [];
+  await Promise.all(
+    projectFiles
+      .filter((file) => pathSync.dirname(file) === from && SUPPORT_FILE.test(file))
+      .map(async (file) => {
+        const target = inDirectory(to, pathSync.basename(file));
+        if (present.has(target)) return;
+        try {
+          await writeProjectFile(projectPath, target, await readProjectFile(projectPath, file));
+        } catch {
+          failed.push(pathSync.basename(file));
+        }
+      }),
   );
+  return failed.sort();
 }
 
 const outputPath = (request: ExportRequest, extension: string) =>
   `${request.filePath.replace(/\.(md|markdown|mdown)$/i, "")}.${extension}`;
 
-async function writeOutput(request: ExportRequest, path: string, content: string) {
+async function writeProjectFile(projectPath: string, path: string, content: string) {
   await invoke("write_file", {
-    path: pathSync.join(request.projectPath, path),
+    path: pathSync.join(projectPath, path),
     content,
     encoding: "utf-8",
   });
 }
 
+const writeOutput = (request: ExportRequest, path: string, content: string) =>
+  writeProjectFile(request.projectPath, path, content);
+
+/** The template the front matter names (`latex-template:`), else the one chosen. */
+async function latexTemplate(request: ExportRequest): Promise<ProjectText | undefined> {
+  const named = frontMatter(request.markdown).meta["latex-template"];
+  if (named) return readBesideFile(request, named);
+  if (!request.latexTemplate) return undefined;
+  const text = await readProjectFile(request.projectPath, request.latexTemplate);
+  return { path: request.latexTemplate, text };
+}
+
 /** Converts the manuscript to LaTeX beside it, citing the project's bibliographies. */
 async function exportLatex(request: ExportRequest): Promise<ExportResult> {
-  const templatePath = frontMatter(request.markdown).meta["latex-template"];
+  const template = await latexTemplate(request);
   const latex = markdownToLatex(request.markdown, {
-    template: templatePath ? await readBeside(request, templatePath) : undefined,
+    template: template?.text,
     bibliographies: request.bibliographies.map((bib) =>
       markdownRelativePath(request.filePath, bib).replace(/\.bib$/i, ""),
     ),
   });
   const path = outputPath(request, "tex");
   await writeOutput(request, path, latex);
-  return { path, missing: [] };
+  const uncopied =
+    template && isDocumentTemplate(template.text)
+      ? await copySupportFiles(request.projectPath, template.path, path, request.projectFiles)
+      : [];
+  return { path, missing: [], uncopied };
+}
+
+export type ConvertRequest = {
+  projectPath: string;
+  /** Project-relative path of the `.tex` manuscript. */
+  filePath: string;
+  source: string;
+  /** Project-relative path of the venue's sample `.tex`. */
+  template: string;
+  projectFiles: readonly string[];
+};
+
+/** `paper.tex` with `kit/iclr2026_conference.tex` becomes `paper-iclr2026_conference.tex`. */
+export function convertedPath(filePath: string, template: string): string {
+  const stem = pathSync.basename(template).replace(/\.tex$/i, "");
+  return filePath.replace(/(\.tex)?$/i, `-${stem}.tex`);
+}
+
+/** Writes a copy of a LaTeX manuscript in another venue's template, beside the original. */
+export async function convertLatexManuscript(request: ConvertRequest): Promise<ExportResult> {
+  const template = await readProjectFile(request.projectPath, request.template);
+  const { tex, packages } = convertLatexTemplate(request.source, template);
+  const path = convertedPath(request.filePath, request.template);
+  await writeProjectFile(request.projectPath, path, tex);
+  const uncopied = await copySupportFiles(
+    request.projectPath,
+    request.template,
+    path,
+    request.projectFiles,
+  );
+  return { path, missing: [], uncopied, packages };
 }
 
 /** Renders the manuscript with formatted citations and saves it as HTML, LaTeX or prints it. */

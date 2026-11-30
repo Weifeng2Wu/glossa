@@ -81,6 +81,7 @@ pub fn run() {
             commands::library::library_import_pdf,
             commands::library::library_lookup,
             commands::library::library_read_import,
+            commands::latex_template::latex_import_template,
             commands::grammar::grammar_check,
             commands::typst::typst_detect,
             commands::typst::typst_install,

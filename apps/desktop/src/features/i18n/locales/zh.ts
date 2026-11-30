@@ -259,6 +259,8 @@ export const zh: TranslationDictionary = {
     },
   },
   markdown: {
+    selectionCopied: "已复制",
+    notInSource: "在源码中找不到这段文字（例如格式化后的引用），无法添加到 Agent 对话",
     formatCitations: "显示格式化引用",
     draft: "Markdown 草稿",
     source: "源码",
@@ -646,6 +648,7 @@ export const zh: TranslationDictionary = {
     collectionsPlaceholder: "分组名称，用逗号分隔",
     filterByCollection: "显示分组 {collection} 中的文献",
     clearCollection: "取消分组筛选 {collection}",
+    clearFolder: "显示所有文件夹的论文（当前：{folder}）",
     saveSearch: "保存当前搜索…",
     deleteSearch: "删除保存的搜索“{name}”",
     searchNamePlaceholder: "为这个搜索命名",
@@ -871,6 +874,12 @@ export const zh: TranslationDictionary = {
   },
   files: {
     paperCount: "{count} 篇",
+    markLibraryFolder: "设为文献文件夹",
+    unmarkLibraryFolder: "取消文献文件夹",
+    openLibraryFolder: "在文献库中打开 {folder}",
+    libraryFolderPromptTitle: "把导入文件夹设为文献文件夹？",
+    libraryFolderPromptMessage:
+      "导入的论文保存在 {folder}。设为文献文件夹后，它在文件树中显示为一行，点击打开文献库，PDF 就不会在两处重复列出。任何文件夹都可以通过右键菜单设置或取消。",
     noFolderOpen: "未打开项目",
     noProjectHint: "打开项目文件夹后，这里会显示其中的文件。",
     newPoster: "新建学术海报",

@@ -104,6 +104,7 @@ import {
   ArrowClockwiseIcon,
   ArrowSquareOutIcon,
   BookOpenTextIcon,
+  BooksIcon,
   BracketsCurlyIcon,
   ClipboardTextIcon,
   CopyIcon,
@@ -161,10 +162,11 @@ type Props = {
   /** Extra context-menu entries for a node, shown before the built-in ones. */
   contextMenuItems?: (node: FileNode) => ContextMenuItem[];
   /**
-   * The folder imported papers are kept in. It starts collapsed and shows how many papers
-   * it holds, since the library is where they are read and managed.
+   * Literature folders the author marked. Each shows as one row with its paper count that
+   * opens the library on it, since the library is where those PDFs are read and managed.
    */
-  paperDirectory?: string;
+  libraryFolders?: readonly string[];
+  onOpenLibraryFolder?: (path: string) => void;
 };
 
 interface ContextMenuState {
@@ -355,7 +357,11 @@ interface ArboristFileNode {
   children?: ArboristFileNode[];
 }
 
-function convertToArboristData(nodes: FileNode[]): ArboristFileNode[] {
+/** Tree data; literature folders (`folded`) are listed without their contents. */
+function convertToArboristData(
+  nodes: FileNode[],
+  folded: ReadonlySet<string> = new Set(),
+): ArboristFileNode[] {
   return nodes.map((node) => {
     const result: ArboristFileNode = {
       id: node.path,
@@ -364,7 +370,8 @@ function convertToArboristData(nodes: FileNode[]): ArboristFileNode[] {
       path: node.path,
     };
     if (node.type === "directory") {
-      result.children = node.children ? convertToArboristData(node.children) : [];
+      result.children =
+        node.children && !folded.has(node.path) ? convertToArboristData(node.children, folded) : [];
     } else if (node.children?.length) {
       // A PDF with its notes listed underneath.
       result.children = convertToArboristData(node.children);
@@ -389,8 +396,9 @@ interface FileTreeContextValue {
   selectedFile?: string;
   pdfMetadata?: ReadonlyMap<string, PdfMetadata>;
   highlightedFile?: string | null;
-  /** The papers folder and how many recognised papers it holds. */
-  papers?: { path: string; count: number };
+  /** Literature folders and how many recognised papers each holds. */
+  libraryFolders?: ReadonlyMap<string, number>;
+  onOpenLibraryFolder?: (path: string) => void;
   onContextMenu?: (e: React.MouseEvent, node: FileNode, parentPath: string) => void;
   onFileSelect?: (path: string) => void;
   // Mouse-based drag-and-drop
@@ -424,7 +432,8 @@ function NodeRenderer({ node, style }: NodeRendererProps<ArboristFileNode>) {
     selectedFile,
     pdfMetadata,
     highlightedFile,
-    papers,
+    libraryFolders,
+    onOpenLibraryFolder,
     onContextMenu,
     onFileSelect,
     dragState,
@@ -457,6 +466,8 @@ function NodeRenderer({ node, style }: NodeRendererProps<ArboristFileNode>) {
       : node.data.name;
 
   const isDirectory = node.data.type === "directory";
+  const paperCount = libraryFolders?.get(node.data.path);
+  const isLibraryFolder = paperCount !== undefined;
   const isSelected = selectedFile === node.data.path;
   const isHighlighted = highlightedFile === node.data.path;
   const isFocused = node.isFocused && !isSelected;
@@ -468,26 +479,30 @@ function NodeRenderer({ node, style }: NodeRendererProps<ArboristFileNode>) {
       // Don't handle click if we just finished dragging
       if (dragState.isDragging) return;
       node.handleClick(e);
-      if (isDirectory) {
+      if (isLibraryFolder) {
+        onOpenLibraryFolder?.(node.data.path);
+      } else if (isDirectory) {
         node.toggle();
       } else {
         onFileSelect?.(node.data.path);
       }
     },
-    [isDirectory, node, onFileSelect, dragState.isDragging],
+    [isDirectory, isLibraryFolder, node, onFileSelect, onOpenLibraryFolder, dragState.isDragging],
   );
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (e.key !== "Enter" && e.key !== " ") return;
       e.preventDefault();
-      if (isDirectory) {
+      if (isLibraryFolder) {
+        onOpenLibraryFolder?.(node.data.path);
+      } else if (isDirectory) {
         node.toggle();
       } else {
         onFileSelect?.(node.data.path);
       }
     },
-    [isDirectory, node, onFileSelect],
+    [isDirectory, isLibraryFolder, node, onFileSelect, onOpenLibraryFolder],
   );
 
   const handleContextMenu = useCallback(
@@ -525,7 +540,7 @@ function NodeRenderer({ node, style }: NodeRendererProps<ArboristFileNode>) {
       onContextMenu={handleContextMenu}
       onMouseDown={handleMouseDown}
       role="treeitem"
-      aria-expanded={isDirectory ? node.isOpen : undefined}
+      aria-expanded={isDirectory && !isLibraryFolder ? node.isOpen : undefined}
       aria-selected={isSelected}
       tabIndex={-1}
       data-path={node.data.path}
@@ -549,8 +564,15 @@ function NodeRenderer({ node, style }: NodeRendererProps<ArboristFileNode>) {
         }}
         aria-hidden="true"
       />
-      <FileIcon type={node.data.type} expanded={node.isOpen} filename={node.data.name} />
-      <span className="truncate" title={tooltip}>
+      {isLibraryFolder ? (
+        <BooksIcon aria-hidden="true" className="size-4 flex-shrink-0 text-accent" />
+      ) : (
+        <FileIcon type={node.data.type} expanded={node.isOpen} filename={node.data.name} />
+      )}
+      <span
+        className="truncate"
+        title={isLibraryFolder ? t("files.openLibraryFolder", { folder: label }) : tooltip}
+      >
         {label}
       </span>
       {paper?.status && (
@@ -559,9 +581,9 @@ function NodeRenderer({ node, style }: NodeRendererProps<ArboristFileNode>) {
           className={`size-1.5 flex-shrink-0 rounded-full ${STATUS_DOT[paper.status]}`}
         />
       )}
-      {isDirectory && papers?.path === node.data.path && papers.count > 0 && (
+      {isLibraryFolder && (
         <span className="ml-auto flex-shrink-0 pr-2 text-[11px] tabular-nums text-muted-foreground">
-          {t("files.paperCount", { count: papers.count })}
+          {t("files.paperCount", { count: paperCount })}
         </span>
       )}
     </div>
@@ -612,7 +634,8 @@ function FileTreeInner({
   contextMenuItems,
   projectPath,
   onRefresh,
-  paperDirectory,
+  libraryFolders,
+  onOpenLibraryFolder,
 }: Props) {
   const { t } = useI18n();
   const { toast } = useToast();
@@ -648,8 +671,8 @@ function FileTreeInner({
   const draggedNodeRef = useRef<{ path: string; type: "file" | "directory" } | null>(null);
 
   const arboristData = useMemo(
-    () => convertToArboristData(nestPdfNotes(files, new Set(openFiles))),
-    [files, openFiles],
+    () => convertToArboristData(nestPdfNotes(files, new Set(openFiles)), new Set(libraryFolders)),
+    [files, openFiles, libraryFolders],
   );
   const nodeMap = useMemo(() => buildNodeMap(files), [files]);
 
@@ -1409,22 +1432,23 @@ function FileTreeInner({
     [dialog, fileOperations, closeDialog, onFileSelect, t, toast],
   );
 
-  const papers = useMemo(() => {
-    if (!paperDirectory || !pdfMetadata) return undefined;
-    const prefix = `${paperDirectory}/`;
-    const count = [...pdfMetadata.keys()].filter((path) => path.startsWith(prefix)).length;
-    return { path: paperDirectory, count };
-  }, [paperDirectory, pdfMetadata]);
-  const initialOpenState = useMemo(
-    () => (paperDirectory ? { [paperDirectory]: false } : undefined),
-    [paperDirectory],
-  );
+  const folderCounts = useMemo(() => {
+    if (!libraryFolders?.length) return undefined;
+    const papers = [...(pdfMetadata?.keys() ?? [])];
+    return new Map(
+      libraryFolders.map((folder) => [
+        folder,
+        papers.filter((path) => path.startsWith(`${folder}/`)).length,
+      ]),
+    );
+  }, [libraryFolders, pdfMetadata]);
   const ctxValue = useMemo<FileTreeContextValue>(
     () => ({
       selectedFile,
       pdfMetadata,
       highlightedFile,
-      papers,
+      libraryFolders: folderCounts,
+      onOpenLibraryFolder,
       onContextMenu: handleContextMenu,
       onFileSelect,
       dragState,
@@ -1434,7 +1458,8 @@ function FileTreeInner({
       selectedFile,
       pdfMetadata,
       highlightedFile,
-      papers,
+      folderCounts,
+      onOpenLibraryFolder,
       handleContextMenu,
       onFileSelect,
       dragState,
@@ -1465,7 +1490,6 @@ function FileTreeInner({
               rowHeight={28}
               indent={12}
               openByDefault={true}
-              initialOpenState={initialOpenState}
               disableDrag={true}
               disableDrop={true}
               disableEdit={true}

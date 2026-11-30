@@ -273,6 +273,9 @@ export const ko: TranslationDictionary = {
     },
   },
   markdown: {
+    selectionCopied: "복사했습니다",
+    notInSource:
+      "소스에서 이 부분을 찾을 수 없어(예: 서식이 적용된 인용) Agent 대화에 추가할 수 없습니다",
     formatCitations: "서식이 적용된 인용 보기",
     draft: "Markdown 초안",
     source: "소스",
@@ -666,6 +669,7 @@ export const ko: TranslationDictionary = {
     collectionsPlaceholder: "컬렉션 이름, 쉼표로 구분",
     filterByCollection: "{collection} 컬렉션의 참고문헌 보기",
     clearCollection: "컬렉션 필터 해제 {collection}",
+    clearFolder: "모든 폴더의 논문 보기(현재 {folder})",
     saveSearch: "현재 검색 저장…",
     deleteSearch: "저장된 검색 “{name}” 삭제",
     searchNamePlaceholder: "이 검색의 이름",
@@ -898,6 +902,12 @@ export const ko: TranslationDictionary = {
   },
   files: {
     paperCount: "{count}편",
+    markLibraryFolder: "문헌 폴더로 지정",
+    unmarkLibraryFolder: "문헌 폴더 해제",
+    openLibraryFolder: "문헌함에서 {folder} 열기",
+    libraryFolderPromptTitle: "가져오기 폴더를 문헌 폴더로 지정할까요?",
+    libraryFolderPromptMessage:
+      "가져온 논문은 {folder}에 저장됩니다. 문헌 폴더로 지정하면 파일 트리에서 문헌함을 여는 한 줄로 표시되어 PDF가 두 곳에 중복으로 나오지 않습니다. 어떤 폴더든 오른쪽 클릭 메뉴에서 지정하거나 해제할 수 있습니다.",
     noFolderOpen: "열린 프로젝트 없음",
     noProjectHint: "프로젝트 폴더를 열면 파일이 여기에 표시됩니다.",
     newPoster: "새 학술 포스터",

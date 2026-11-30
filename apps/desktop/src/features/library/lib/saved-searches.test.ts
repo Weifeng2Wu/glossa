@@ -16,6 +16,7 @@ describe("saved searches", () => {
       status: "unread" as const,
       tag: null,
       collection: "Thesis",
+      folder: "papers",
     };
     saveSearch("/p", { name: "Hinton", filter });
     saveSearch("/p", { name: " hinton ", filter: { ...filter, status: "read" } });

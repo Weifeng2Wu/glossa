@@ -274,6 +274,9 @@ export const en = {
     },
   },
   markdown: {
+    selectionCopied: "Copied",
+    notInSource:
+      "This passage was not found in the source (e.g. a formatted citation), so it cannot be added to the Agent chat",
     formatCitations: "Show formatted citations",
     draft: "Markdown draft",
     source: "Source",
@@ -667,6 +670,7 @@ export const en = {
     collectionsPlaceholder: "Collections, separated by commas",
     filterByCollection: "Show references in {collection}",
     clearCollection: "Clear collection filter {collection}",
+    clearFolder: "Show papers from all folders (now {folder})",
     saveSearch: "Save current search…",
     deleteSearch: "Delete saved search “{name}”",
     searchNamePlaceholder: "Name of this search",
@@ -903,6 +907,12 @@ export const en = {
   },
   files: {
     paperCount: "{count} papers",
+    markLibraryFolder: "Mark as literature folder",
+    unmarkLibraryFolder: "Unmark literature folder",
+    openLibraryFolder: "Open {folder} in the library",
+    libraryFolderPromptTitle: "Mark the import folder as a literature folder?",
+    libraryFolderPromptMessage:
+      "Imported papers are saved in {folder}. As a literature folder it shows in the file tree as one row that opens the library, so its PDFs are not listed twice. You can mark or unmark any folder from its right-click menu.",
     noFolderOpen: "No project open",
     noProjectHint: "Open a project folder to see its files here.",
     newPoster: "New academic poster",

@@ -99,6 +99,15 @@ describe("buildLibrary", () => {
     expect(keys("attention", "read")).toEqual([]);
   });
 
+  it("filters by the folder a paper's PDF is in", () => {
+    const keys = (folder: string | null) =>
+      searchLibrary(library.items, { query: "", status: "all", folder }).map((item) => item.key);
+    expect(keys("papers")).toEqual(["vaswani2017attention"]);
+    // A folder is matched whole, not as a prefix of another name.
+    expect(keys("pap")).toEqual([]);
+    expect(keys(null)).toHaveLength(library.items.length);
+  });
+
   it("filters by an exact tag, ignoring case and accents", () => {
     const keys = (tag: string | null, query = "") =>
       searchLibrary(library.items, { query, status: "all", tag }).map((item) => item.key);

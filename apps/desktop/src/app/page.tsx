@@ -81,11 +81,14 @@ import {
   citationText,
   type LibraryItem,
   LibrarySidebarPanel,
+  libraryFolderOf,
   libraryMenuItems,
+  outermostFolders,
   PAPERS_DIRECTORY,
   quotationText,
   storedZotero,
   useLibrary,
+  useLibraryFolders,
   usePdfDrop,
 } from "@/features/library";
 import {
@@ -1131,13 +1134,27 @@ export default function EditorPage() {
   );
 
   // ── Library and file tree: two views of the same papers ──────────────────
+  // Folders the author marked as literature folders show in the tree as one row that opens
+  // the library on them, so their PDFs are not listed in both places.
+  const literature = useLibraryFolders(projectPath);
+  const libraryFolders = useMemo(() => outermostFolders(literature.folders), [literature.folders]);
+  const [askLibraryFolder, setAskLibraryFolder] = useState(false);
+  const hasImportedPapers = projectFiles.some(
+    (path) => path.startsWith(`${PAPERS_DIRECTORY}/`) && /\.pdf$/i.test(path),
+  );
+  useEffect(() => {
+    // Asked once per project, when papers first arrive in the import folder.
+    if (hasImportedPapers && !literature.asked && literature.folders.length === 0)
+      setAskLibraryFolder(true);
+  }, [hasImportedPapers, literature.asked, literature.folders.length]);
   const [libraryRequest, setLibraryRequest] = useState<{
     dialog?: "health" | "feeds" | "zotero";
     focus?: string;
+    folder?: string;
     nonce: number;
   } | null>(null);
   const openInLibrary = useCallback(
-    (request: { dialog?: "health" | "feeds" | "zotero"; focus?: string }) => {
+    (request: { dialog?: "health" | "feeds" | "zotero"; focus?: string; folder?: string }) => {
       showSidebarTab("library");
       setLibraryRequest({ ...request, nonce: Date.now() });
     },
@@ -1147,9 +1164,10 @@ export default function EditorPage() {
   const revealInTree = useCallback(
     (path: string) => {
       showSidebarTab("files");
-      setRevealedFile(path);
+      // A paper in a literature folder is shown by the folder's row.
+      setRevealedFile(libraryFolderOf(libraryFolders, path) ?? path);
     },
-    [showSidebarTab],
+    [showSidebarTab, libraryFolders],
   );
   useEffect(() => {
     if (!revealedFile) return;
@@ -1448,7 +1466,8 @@ export default function EditorPage() {
                     selectedFile={selectedFile}
                     openFiles={openTabs}
                     highlightedFile={revealedFile}
-                    paperDirectory={PAPERS_DIRECTORY}
+                    libraryFolders={libraryFolders}
+                    onOpenLibraryFolder={(folder) => openInLibrary({ folder })}
                     onFileSelect={(path) => void openFile(path)}
                     onCreateFile={() => setCreateDialog("file")}
                     onCreateDirectory={() => setCreateDialog("directory")}
@@ -1460,6 +1479,19 @@ export default function EditorPage() {
                       deletePath: daemon.deletePath,
                     }}
                     contextMenuItems={(node) => {
+                      if (node.type === "directory") {
+                        const marked = literature.folders.includes(node.path);
+                        return [
+                          {
+                            label: t(
+                              marked ? "files.unmarkLibraryFolder" : "files.markLibraryFolder",
+                            ),
+                            icon: <BooksIcon size={16} />,
+                            onClick: () => literature.setMarked(node.path, !marked),
+                            separator: true,
+                          },
+                        ];
+                      }
                       if (node.type !== "file" || !/\.pdf$/i.test(node.name)) return [];
                       const item = library.library.items.find((entry) => entry.file === node.path);
                       // A paper offers the library's own actions, so both views agree.
@@ -1906,6 +1938,21 @@ export default function EditorPage() {
           path={manuscriptPath}
           text={activeDocument.content}
           onClose={() => setComparingVersions(false)}
+        />
+      )}
+      {askLibraryFolder && (
+        <ConfirmDialog
+          title={t("files.libraryFolderPromptTitle")}
+          message={t("files.libraryFolderPromptMessage", { folder: PAPERS_DIRECTORY })}
+          confirmLabel={t("files.markLibraryFolder")}
+          onCancel={() => {
+            setAskLibraryFolder(false);
+            literature.markAsked();
+          }}
+          onConfirm={() => {
+            setAskLibraryFolder(false);
+            literature.setMarked(PAPERS_DIRECTORY, true);
+          }}
         />
       )}
       {typstInstall && (

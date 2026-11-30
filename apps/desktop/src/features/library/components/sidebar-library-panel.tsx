@@ -7,6 +7,7 @@ import {
   DotsThreeIcon,
   FileArrowDownIcon,
   FirstAidKitIcon,
+  FolderOpenIcon,
   FolderSimpleIcon,
   GearSixIcon,
   MagnifyingGlassIcon,
@@ -77,7 +78,13 @@ type Props = {
   /** Starts a new document, offered when the library has no manuscript to check against. */
   onNewDocument?: () => void;
   /** A dialog asked for from elsewhere, e.g. the command palette; `nonce` repeats a request. */
-  openRequest?: { dialog?: "health" | "feeds" | "zotero"; focus?: string; nonce: number } | null;
+  openRequest?: {
+    dialog?: "health" | "feeds" | "zotero";
+    focus?: string;
+    /** Show only the papers in this literature folder. */
+    folder?: string;
+    nonce: number;
+  } | null;
 };
 
 const CITE_KEYS = "Mod+Enter";
@@ -105,7 +112,7 @@ export function LibrarySidebarPanel({
   const { t } = useI18n();
   const { library, busy, manualAdd, tracking } = controller;
   const [filter, setFilter] = useState<LibraryFilter>(EMPTY_FILTER);
-  const { query, status, tag = null, collection = null } = filter;
+  const { query, status, tag = null, collection = null, folder = null } = filter;
   const [searchMode, setSearchMode] = useState<SearchMode>("keywords");
   const fullText = searchMode === "fulltext";
   const semantic = searchMode === "semantic";
@@ -138,6 +145,7 @@ export function LibrarySidebarPanel({
     if (openRequest?.dialog === "health") setHealthOpen(true);
     if (openRequest?.dialog === "feeds") setFeedsOpen(true);
     if (openRequest?.dialog === "zotero") setZoteroOpen(true);
+    if (openRequest?.folder) setFilter({ ...EMPTY_FILTER, folder: openRequest.folder });
     const key = openRequest?.focus;
     if (!key) return;
     // Show the paper whatever the list was filtered to, and move to its row.
@@ -225,7 +233,8 @@ export function LibrarySidebarPanel({
     other.query === query &&
     other.status === status &&
     (other.tag ?? null) === tag &&
-    (other.collection ?? null) === collection;
+    (other.collection ?? null) === collection &&
+    (other.folder ?? null) === folder;
   const activeSearch = searches.find((search) => sameFilter(search.filter));
   const placeMenu = (event: MouseEvent<HTMLButtonElement>, items: ContextMenuItem[]) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -498,8 +507,20 @@ export function LibrarySidebarPanel({
                 </span>
               </span>
             </div>
-            {(tag || collection) && (
+            {(tag || collection || folder) && (
               <div className="motion-fade flex flex-wrap gap-1">
+                {folder && (
+                  <button
+                    type="button"
+                    aria-label={t("library.clearFolder", { folder })}
+                    className="inline-flex max-w-full items-center gap-1 rounded-md bg-accent-hover px-1.5 py-0.5 text-[11px] text-accent transition-colors duration-150 hover:bg-accent/20"
+                    onClick={() => setFilter((current) => ({ ...current, folder: null }))}
+                  >
+                    <FolderOpenIcon aria-hidden="true" className="size-3 flex-shrink-0" />
+                    <span className="truncate">{folder}</span>
+                    <XIcon aria-hidden="true" weight="bold" className="size-3 flex-shrink-0" />
+                  </button>
+                )}
                 {collection && (
                   <button
                     type="button"

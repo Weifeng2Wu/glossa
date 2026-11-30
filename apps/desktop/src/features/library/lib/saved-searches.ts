@@ -33,6 +33,7 @@ export function storedSearches(projectPath: string): SavedSearch[] {
             status: filter.status,
             tag: text(filter.tag),
             collection: text(filter.collection),
+            folder: text(filter.folder),
           },
         }))
       : [];

@@ -33,6 +33,7 @@ const prefixes = [
   "glossa-library-tracking-v1:",
   "glossa-library-searches-v1:",
   "glossa-latex-template-v1:",
+  "glossa-library-folders-v1:",
   "glossa-manuscript-v1:",
   "glossa-zotero-v1:",
 ];

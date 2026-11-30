@@ -141,6 +141,8 @@ export type LibraryFilter = {
   status: ReadingStatus | "all";
   tag?: string | null;
   collection?: string | null;
+  /** Only papers whose PDF is in this project folder (or below it). */
+  folder?: string | null;
 };
 
 export const EMPTY_FILTER: LibraryFilter = {
@@ -148,6 +150,7 @@ export const EMPTY_FILTER: LibraryFilter = {
   status: "all",
   tag: null,
   collection: null,
+  folder: null,
 };
 
 const FIELD_TERMS = ["author", "title", "venue", "year", "tag", "key", "doi"] as const;
@@ -206,6 +209,7 @@ export function searchLibrary(
     if (tag && !item.tags.some((value) => normalize(value) === tag)) return false;
     if (collection && !item.collections.some((value) => normalize(value) === collection))
       return false;
+    if (filter.folder && !item.file?.startsWith(`${filter.folder}/`)) return false;
     if (!fields.every(({ field, value }) => matchesField(item, field, value))) return false;
     const searchable = normalize(
       [item.key, item.title, item.authors.join(" "), item.year, item.venue, ...item.tags].join(" "),

@@ -28,7 +28,8 @@ type FileSidebarPanelProps = {
   onRefreshFiles: () => void | Promise<void>;
   fileOperations: FileOperations;
   contextMenuItems?: ComponentProps<typeof FileTree>["contextMenuItems"];
-  paperDirectory?: string;
+  libraryFolders?: ComponentProps<typeof FileTree>["libraryFolders"];
+  onOpenLibraryFolder?: (path: string) => void;
 };
 
 export function FileSidebarPanel({
@@ -44,7 +45,8 @@ export function FileSidebarPanel({
   onRefreshFiles,
   fileOperations,
   contextMenuItems,
-  paperDirectory,
+  libraryFolders,
+  onOpenLibraryFolder,
 }: FileSidebarPanelProps) {
   const { t } = useI18n();
   const { bindings } = useKeyboardShortcuts();
@@ -91,7 +93,8 @@ export function FileSidebarPanel({
           className="flex-1 min-h-0 overflow-hidden"
           fileOperations={fileOperations}
           contextMenuItems={contextMenuItems}
-          paperDirectory={paperDirectory}
+          libraryFolders={libraryFolders}
+          onOpenLibraryFolder={onOpenLibraryFolder}
           projectPath={projectPath}
           onRefresh={onRefreshFiles}
         />

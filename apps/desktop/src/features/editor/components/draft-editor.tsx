@@ -3,11 +3,13 @@
 import {
   CodeIcon,
   ColumnsIcon,
+  CopyIcon,
   ExportIcon,
   EyeIcon,
   LinkSimpleIcon,
   NoteIcon,
   QuotesIcon,
+  SparkleIcon,
   TranslateIcon,
 } from "@phosphor-icons/react";
 import { convertFileSrc, isTauri } from "@tauri-apps/api/core";
@@ -36,6 +38,7 @@ import {
 } from "@/features/translation";
 import type { MarkdownLinkKind } from "@/lib/markdown-links";
 import { resolveMarkdownImage } from "../lib/markdown";
+import { locateInMarkdown } from "../lib/markdown-locate";
 import { pdfToolbarPosition } from "../lib/pdf-toolbar-position";
 import { useMarkdownImageDrop } from "../lib/use-markdown-image-drop";
 import { usePreviewTextSelection } from "../lib/use-preview-selection";
@@ -99,6 +102,25 @@ export function DraftEditor({
     setTranslation({ text: previewSelection.text, config: readTranslationConfig() });
     clearPreviewSelection();
   }, [clearPreviewSelection, previewSelection]);
+  const copySelection = useCallback(() => {
+    if (!previewSelection) return;
+    void navigator.clipboard
+      .writeText(previewSelection.text)
+      .then(() => toast(t("markdown.selectionCopied"), "success"))
+      .catch(() => {});
+    clearPreviewSelection();
+  }, [clearPreviewSelection, previewSelection, t, toast]);
+  // The agent is given the passage with its place in the source, found from the preview.
+  const onAddSelection = props.onAddSelection;
+  const sourceSelection = useMemo(
+    () => (previewSelection ? locateInMarkdown(contentRef.current, previewSelection.text) : null),
+    [previewSelection],
+  );
+  const addSelectionToAgent = useCallback(() => {
+    if (!sourceSelection || !onAddSelection) return;
+    onAddSelection(sourceSelection);
+    clearPreviewSelection();
+  }, [clearPreviewSelection, onAddSelection, sourceSelection]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -136,14 +158,12 @@ export function DraftEditor({
         else clearPreviewSelection();
         return;
       }
-      if (
-        !previewSelection ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.key.toLowerCase() !== "t"
-      )
-        return;
+      const action = {
+        t: startTranslation,
+        c: copySelection,
+        a: onAddSelection && sourceSelection ? addSelectionToAgent : undefined,
+      }[event.key.toLowerCase()];
+      if (!previewSelection || event.metaKey || event.ctrlKey || event.altKey || !action) return;
       const target = event.target as HTMLElement | null;
       if (
         target?.closest("input, textarea, select, [contenteditable='true'], .monaco-editor") ||
@@ -151,11 +171,20 @@ export function DraftEditor({
       )
         return;
       event.preventDefault();
-      startTranslation();
+      action();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [clearPreviewSelection, previewSelection, startTranslation, translation]);
+  }, [
+    clearPreviewSelection,
+    previewSelection,
+    startTranslation,
+    copySelection,
+    addSelectionToAgent,
+    onAddSelection,
+    sourceSelection,
+    translation,
+  ]);
 
   const bibliographies = useMemo(
     () => [...new Set((props.bibliography ?? []).map((entry) => entry.source))],
@@ -343,25 +372,59 @@ export function DraftEditor({
         <div
           ref={selectionToolbarRef}
           role="toolbar"
-          aria-label={t("translation.action")}
-          className="motion-pop absolute z-20 flex select-none items-center rounded-lg border border-border bg-background p-1 text-foreground shadow-lg"
+          aria-label={t("pdfReading.selectionActions")}
+          aria-orientation="horizontal"
+          className="motion-pop absolute z-20 flex select-none items-center gap-1 rounded-lg border border-border bg-background p-1 text-foreground shadow-lg"
           style={selectionPosition}
           onPointerDown={(event) => {
             if (event.button === 0 && event.pointerType !== "touch") event.preventDefault();
           }}
         >
-          <Tooltip label={t("translation.action")} keys="T" side="top">
-            <button
-              type="button"
-              className="toolbar-icon-button flex items-center gap-1.5 px-2 text-xs"
-              aria-label={t("translation.action")}
-              aria-keyshortcuts="T"
-              onClick={startTranslation}
-            >
-              <TranslateIcon aria-hidden="true" className="size-4" />
-              <span>{t("translation.action")}</span>
-            </button>
-          </Tooltip>
+          {[
+            {
+              label: "translation.action",
+              keys: "T",
+              Icon: TranslateIcon,
+              onClick: startTranslation,
+            },
+            { label: "common.copy", keys: "C", Icon: CopyIcon, onClick: copySelection },
+            ...(onAddSelection
+              ? [
+                  {
+                    label: sourceSelection ? "pdfReading.addToAgent" : "markdown.notInSource",
+                    keys: "A",
+                    Icon: SparkleIcon,
+                    onClick: addSelectionToAgent,
+                    disabled: !sourceSelection,
+                    separated: true,
+                  },
+                ]
+              : []),
+          ].map(({ label, keys, Icon, onClick, disabled, separated }) => (
+            <span key={keys} className="contents">
+              {separated && (
+                <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border" />
+              )}
+              <Tooltip
+                label={t(label)}
+                keys={disabled ? undefined : keys}
+                side="top"
+                className="inline-flex shrink-0"
+              >
+                {/* aria-disabled keeps the tooltip saying why it is unavailable. */}
+                <button
+                  type="button"
+                  className={`toolbar-icon-button shrink-0 ${disabled ? "cursor-default opacity-40" : ""}`}
+                  aria-label={t(label)}
+                  aria-keyshortcuts={disabled ? undefined : keys}
+                  aria-disabled={disabled || undefined}
+                  onClick={disabled ? undefined : onClick}
+                >
+                  <Icon aria-hidden="true" className="size-4" />
+                </button>
+              </Tooltip>
+            </span>
+          ))}
         </div>
       )}
       {translation && (

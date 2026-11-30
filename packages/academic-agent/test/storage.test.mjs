@@ -34,6 +34,17 @@ test("every frontend-owned preference is accepted by the database key allowlist"
     assert(keys.includes(key));
   for (const key of keys)
     assert.equal(supportedStorageKey(key), true, `Database rejects frontend preference: ${key}`);
+  // Per-project preferences are keyed by prefix; each must be accepted too.
+  const prefixList = /const prefixes = \[([\s\S]*?)\];/.exec(source)?.[1];
+  assert(prefixList, "Frontend preference prefix registry was not found");
+  const prefixes = [...prefixList.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  assert(prefixes.includes("glossa-library-searches-v1:"));
+  for (const prefix of prefixes)
+    assert.equal(
+      supportedStorageKey(`${prefix}%2Fproject`),
+      true,
+      `Database rejects frontend preference prefix: ${prefix}`,
+    );
   assert.equal(supportedStorageKey("unknown-secret"), false);
 });
 test("translation selection, provider profiles and annotation color save together and survive a restart", async (context) => {

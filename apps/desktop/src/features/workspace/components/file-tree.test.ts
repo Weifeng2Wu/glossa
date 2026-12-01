@@ -61,7 +61,10 @@ afterEach(async () => {
 
 it("shows short visual labels while opening original paths and preserving directory names", async () => {
   const onFileSelect = vi.fn();
-  await act(async () => root.render(createElement(FileTree, { files, onFileSelect })));
+  // Without the 200 notes, so every row fits in the virtualized viewport.
+  await act(async () =>
+    root.render(createElement(FileTree, { files: files.slice(0, 3), onFileSelect })),
+  );
 
   const map = row("demo/研究计划.mindmap.md");
   expect(map.textContent).toBe("研究计划");

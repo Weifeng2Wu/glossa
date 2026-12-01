@@ -906,6 +906,7 @@ export const en = {
     },
   },
   files: {
+    buildArtifacts: "{count} build files",
     paperCount: "{count} papers",
     markLibraryFolder: "Mark as literature folder",
     unmarkLibraryFolder: "Unmark literature folder",

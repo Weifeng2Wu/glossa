@@ -901,6 +901,7 @@ export const ko: TranslationDictionary = {
     },
   },
   files: {
+    buildArtifacts: "빌드 파일 {count}개",
     paperCount: "{count}편",
     markLibraryFolder: "문헌 폴더로 지정",
     unmarkLibraryFolder: "문헌 폴더 해제",

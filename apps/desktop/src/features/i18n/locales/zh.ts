@@ -873,6 +873,7 @@ export const zh: TranslationDictionary = {
     },
   },
   files: {
+    buildArtifacts: "{count} 个编译文件",
     paperCount: "{count} 篇",
     markLibraryFolder: "设为文献文件夹",
     unmarkLibraryFolder: "取消文献文件夹",

@@ -513,15 +513,13 @@ fn validate_path_within_project(path: &str, project_path: &str) -> Result<(), St
     Ok(())
 }
 
+// Tool caches only. Names an author might give their own folders (build, out, dist) stay visible.
 const IGNORED_DIRS: &[&str] = &[
     "node_modules",
     ".git",
     ".next",
-    "dist",
-    "build",
     "__pycache__",
     ".cache",
-    "out",
 ];
 
 const DEBOUNCE_MS: u64 = 100;

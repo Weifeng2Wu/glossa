@@ -11,6 +11,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -106,6 +107,7 @@ import {
   BookOpenTextIcon,
   BooksIcon,
   BracketsCurlyIcon,
+  CaretRightIcon,
   ClipboardTextIcon,
   CopyIcon,
   CubeIcon,
@@ -136,6 +138,11 @@ import { useI18n } from "@/features/i18n";
 import { STATUS_DOT } from "@/features/library";
 import { shortcutLabel } from "@/features/settings";
 import { nestPdfNotes } from "@/features/workspace/lib/pdf-notes-tree";
+import {
+  hasBuildArtifacts,
+  nestBuildArtifacts,
+  sortFileTree,
+} from "@/features/workspace/lib/present-tree";
 import { fileDisplayName, fileType, visualDocumentKind } from "@/lib/file-types";
 import type { FileNode } from "@/types/files";
 import type { PdfMetadata } from "@/types/papers";
@@ -355,6 +362,8 @@ interface ArboristFileNode {
   type: "file" | "directory";
   path: string;
   children?: ArboristFileNode[];
+  /** For a LaTeX source: how many build artifacts are listed underneath. */
+  artifacts?: number;
 }
 
 /** Tree data; literature folders (`folded`) are listed without their contents. */
@@ -373,8 +382,9 @@ function convertToArboristData(
       result.children =
         node.children && !folded.has(node.path) ? convertToArboristData(node.children, folded) : [];
     } else if (node.children?.length) {
-      // A PDF with its notes listed underneath.
+      // A PDF with its notes, or a LaTeX source with its build artifacts, underneath.
       result.children = convertToArboristData(node.children);
+      if (hasBuildArtifacts(node)) result.artifacts = node.children.length;
     }
     return result;
   });
@@ -540,7 +550,9 @@ function NodeRenderer({ node, style }: NodeRendererProps<ArboristFileNode>) {
       onContextMenu={handleContextMenu}
       onMouseDown={handleMouseDown}
       role="treeitem"
-      aria-expanded={isDirectory && !isLibraryFolder ? node.isOpen : undefined}
+      aria-expanded={
+        (isDirectory && !isLibraryFolder) || node.data.artifacts ? node.isOpen : undefined
+      }
       aria-selected={isSelected}
       tabIndex={-1}
       data-path={node.data.path}
@@ -581,6 +593,26 @@ function NodeRenderer({ node, style }: NodeRendererProps<ArboristFileNode>) {
           className={`size-1.5 flex-shrink-0 rounded-full ${STATUS_DOT[paper.status]}`}
         />
       )}
+      {node.data.artifacts ? (
+        <button
+          type="button"
+          className="ml-auto flex flex-shrink-0 items-center gap-0.5 rounded px-1 text-[11px] tabular-nums text-muted-foreground hover:bg-accent/10 hover:text-foreground"
+          aria-label={t("files.buildArtifacts", { count: node.data.artifacts })}
+          title={t("files.buildArtifacts", { count: node.data.artifacts })}
+          onMouseDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            node.toggle();
+          }}
+        >
+          {node.data.artifacts}
+          <CaretRightIcon
+            aria-hidden="true"
+            className={`size-3 transition-transform ${node.isOpen ? "rotate-90" : ""}`}
+          />
+        </button>
+      ) : null}
       {isLibraryFolder && (
         <span className="ml-auto flex-shrink-0 pr-2 text-[11px] tabular-nums text-muted-foreground">
           {t("files.paperCount", { count: paperCount })}
@@ -591,6 +623,15 @@ function NodeRenderer({ node, style }: NodeRendererProps<ArboristFileNode>) {
 }
 
 // --- Helpers ---
+
+/** Ids of LaTeX sources whose build artifacts are listed underneath. */
+function collectArtifactParents(nodes: readonly ArboristFileNode[], ids: string[] = []): string[] {
+  for (const node of nodes) {
+    if (node.artifacts) ids.push(node.id);
+    if (node.children) collectArtifactParents(node.children, ids);
+  }
+  return ids;
+}
 
 function getParentPath(path: string): string | null {
   const parent = pathSync.dirname(path);
@@ -613,6 +654,11 @@ function buildNodeMap(nodes: FileNode[]): Map<string, FileNode> {
   walk(nodes);
   return map;
 }
+
+// Folder open/closed state per project. FileTree unmounts whenever the sidebar
+// switches panels, so the state is kept here and restored on remount.
+type OpenMap = Record<string, boolean>;
+const openStateByProject = new Map<string, OpenMap>();
 
 // --- Inner component ---
 
@@ -671,10 +717,31 @@ function FileTreeInner({
   const draggedNodeRef = useRef<{ path: string; type: "file" | "directory" } | null>(null);
 
   const arboristData = useMemo(
-    () => convertToArboristData(nestPdfNotes(files, new Set(openFiles)), new Set(libraryFolders)),
+    () =>
+      convertToArboristData(
+        sortFileTree(nestBuildArtifacts(nestPdfNotes(files, new Set(openFiles)))),
+        new Set(libraryFolders),
+      ),
     [files, openFiles, libraryFolders],
   );
   const nodeMap = useMemo(() => buildNodeMap(files), [files]);
+
+  const openStateKey = projectPath ?? "";
+  const initialOpenState = useMemo(() => openStateByProject.get(openStateKey), [openStateKey]);
+  const handleToggle = useCallback(() => {
+    const tree = treeRef.current;
+    if (tree) openStateByProject.set(openStateKey, { ...tree.openState });
+  }, [openStateKey]);
+
+  // Build artifacts start folded; once toggled, the remembered state wins.
+  const treeMounted = containerSize.width > 0 && containerSize.height > 0;
+  useLayoutEffect(() => {
+    const tree = treeRef.current;
+    if (!tree || !treeMounted) return;
+    for (const id of collectArtifactParents(arboristData)) {
+      if (!(id in tree.openState)) tree.close(id);
+    }
+  }, [arboristData, treeMounted]);
 
   // Measure container for react-arborist width/height
   useEffect(() => {
@@ -1480,7 +1547,7 @@ function FileTreeInner({
         onContextMenu={handleRootContextMenu}
       >
         <FileTreeContext.Provider value={ctxValue}>
-          {containerSize.width > 0 && containerSize.height > 0 && (
+          {treeMounted && (
             <Tree<ArboristFileNode>
               ref={treeRef}
               data={arboristData}
@@ -1490,6 +1557,8 @@ function FileTreeInner({
               rowHeight={28}
               indent={12}
               openByDefault={true}
+              initialOpenState={initialOpenState}
+              onToggle={handleToggle}
               disableDrag={true}
               disableDrop={true}
               disableEdit={true}

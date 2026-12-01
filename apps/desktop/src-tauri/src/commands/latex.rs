@@ -1,4 +1,5 @@
-use super::util::command;
+use super::tex_env::{find_tex_program, tex_environment_path, tex_search_paths};
+use super::util::{cli_command, command};
 use serde::{Deserialize, Serialize};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -74,139 +75,27 @@ impl Default for LaTeXCompilationState {
 }
 
 async fn find_compiler(name: &str) -> CompilerInfo {
-    let which_cmd = if cfg!(target_os = "windows") {
-        "where"
-    } else {
-        "which"
+    let program = name.to_string();
+    let found = tokio::task::spawn_blocking(move || find_tex_program(&program, &tex_search_paths()))
+        .await
+        .ok()
+        .flatten();
+    let Some(path) = found else {
+        return CompilerInfo {
+            name: name.to_string(),
+            path: None,
+            available: false,
+            version: None,
+        };
     };
-
-    // Try system PATH first
-    let output = command(which_cmd).arg(name).output().await;
-
-    if let Ok(output) = output {
-        if output.status.success() {
-            let path = String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_string();
-
-            if !path.is_empty() {
-                let version = get_compiler_version(name, &path).await;
-                return CompilerInfo {
-                    name: name.to_string(),
-                    path: Some(path),
-                    available: true,
-                    version,
-                };
-            }
-        }
-    }
-
-    // Check common installation paths
-    let common_paths = get_common_paths(name);
-    for path in common_paths {
-        if std::path::Path::new(&path).exists() {
-            let version = get_compiler_version(name, &path).await;
-            return CompilerInfo {
-                name: name.to_string(),
-                path: Some(path),
-                available: true,
-                version,
-            };
-        }
-    }
-
+    let path = path.to_string_lossy().into_owned();
+    let version = get_compiler_version(name, &path).await;
     CompilerInfo {
         name: name.to_string(),
-        path: None,
-        available: false,
-        version: None,
+        path: Some(path),
+        available: true,
+        version,
     }
-}
-
-fn get_common_paths(name: &str) -> Vec<String> {
-    let mut paths = Vec::new();
-
-    #[cfg(target_os = "windows")]
-    {
-        // TinyTeX paths (most common for lightweight installs)
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            paths.push(format!("{}\\TinyTeX\\bin\\windows\\{}.exe", appdata, name));
-            paths.push(format!("{}\\TinyTeX\\bin\\win32\\{}.exe", appdata, name));
-        }
-        // TeX Live paths
-        for year in (2020..=2030).rev() {
-            paths.push(format!("C:\\texlive\\{}\\bin\\win32\\{}.exe", year, name));
-            paths.push(format!("C:\\texlive\\{}\\bin\\windows\\{}.exe", year, name));
-        }
-        // MiKTeX paths
-        paths.push(format!(
-            "C:\\Program Files\\MiKTeX\\miktex\\bin\\x64\\{}.exe",
-            name
-        ));
-        paths.push(format!(
-            "C:\\Program Files (x86)\\MiKTeX\\miktex\\bin\\{}.exe",
-            name
-        ));
-        // User MiKTeX
-        if let Ok(home) = std::env::var("LOCALAPPDATA") {
-            paths.push(format!(
-                "{}\\Programs\\MiKTeX\\miktex\\bin\\x64\\{}.exe",
-                home, name
-            ));
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        // TinyTeX paths (check user home directory first)
-        if let Ok(home) = std::env::var("HOME") {
-            paths.push(format!(
-                "{}/Library/TinyTeX/bin/universal-darwin/{}",
-                home, name
-            ));
-            paths.push(format!(
-                "{}/Library/TinyTeX/bin/x86_64-darwin/{}",
-                home, name
-            ));
-            paths.push(format!(
-                "{}/Library/TinyTeX/bin/arm64-darwin/{}",
-                home, name
-            ));
-        }
-        paths.push(format!("/Library/TeX/texbin/{}", name));
-        paths.push(format!("/opt/homebrew/bin/{}", name));
-        paths.push(format!("/usr/local/bin/{}", name));
-        paths.push(format!(
-            "/usr/local/texlive/2024/bin/universal-darwin/{}",
-            name
-        ));
-        paths.push(format!(
-            "/usr/local/texlive/2023/bin/universal-darwin/{}",
-            name
-        ));
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        // TinyTeX paths
-        if let Ok(home) = std::env::var("HOME") {
-            paths.push(format!("{}/.TinyTeX/bin/x86_64-linux/{}", home, name));
-            paths.push(format!("{}/bin/{}", home, name));
-        }
-        paths.push(format!("/usr/bin/{}", name));
-        paths.push(format!("/usr/local/bin/{}", name));
-        for year in (2020..=2030).rev() {
-            paths.push(format!(
-                "/usr/local/texlive/{}/bin/x86_64-linux/{}",
-                year, name
-            ));
-        }
-    }
-
-    paths
 }
 
 async fn get_compiler_version(name: &str, path: &str) -> Option<String> {
@@ -315,20 +204,8 @@ pub async fn latex_compile(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    // Ensure PATH includes common TeX directories
-    let env_path = std::env::var("PATH").unwrap_or_default();
-    #[cfg(target_os = "macos")]
-    let env_path = {
-        if !env_path.contains("/Library/TeX/texbin") {
-            format!(
-                "/Library/TeX/texbin:/opt/homebrew/bin:/usr/local/bin:{}",
-                env_path
-            )
-        } else {
-            env_path
-        }
-    };
-    cmd.env("PATH", env_path);
+    // latexmk and friends start other TeX programs by name; give them the full TeX search path.
+    cmd.env("PATH", tex_environment_path(&compiler_path));
 
     // Spawn the process
     let child = cmd
@@ -517,20 +394,7 @@ pub async fn latex_synctex_edit(
     let mut cmd = command(&synctex_bin);
     cmd.arg("edit").arg("-o").arg(&input_spec);
 
-    // Ensure PATH includes common TeX directories
-    let env_path = std::env::var("PATH").unwrap_or_default();
-    #[cfg(target_os = "macos")]
-    let env_path = {
-        if !env_path.contains("/Library/TeX/texbin") {
-            format!(
-                "/Library/TeX/texbin:/opt/homebrew/bin:/usr/local/bin:{}",
-                env_path
-            )
-        } else {
-            env_path
-        }
-    };
-    cmd.env("PATH", env_path);
+    cmd.env("PATH", tex_environment_path(&synctex_bin));
 
     let output = cmd
         .output()
@@ -611,15 +475,7 @@ async fn run_tlmgr(tlmgr_bin: &str, args: &[&str]) -> Result<std::process::Outpu
     cmd.args(args);
 
     // Use helper executables from the same distribution, including user-local TinyTeX.
-    let mut paths = Vec::new();
-    if let Some(parent) = std::path::Path::new(tlmgr_bin).parent() {
-        if !parent.as_os_str().is_empty() {
-            paths.push(parent.to_path_buf());
-        }
-    }
-    paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
-    let env_path = std::env::join_paths(paths).map_err(|e| format!("Invalid TeX PATH: {}", e))?;
-    cmd.env("PATH", env_path);
+    cmd.env("PATH", tex_environment_path(tlmgr_bin));
 
     cmd.output()
         .await
@@ -953,7 +809,7 @@ async fn install_miktex_windows(app: &AppHandle) -> Result<InstallResult, String
         },
     );
 
-    let winget_check = command("winget").arg("--version").output().await;
+    let winget_check = cli_command("winget").arg("--version").output().await;
 
     if winget_check.is_err() || !winget_check.unwrap().status.success() {
         return Ok(InstallResult {
@@ -973,7 +829,7 @@ async fn install_miktex_windows(app: &AppHandle) -> Result<InstallResult, String
         },
     );
 
-    let mut child = command("winget")
+    let mut child = cli_command("winget")
         .args([
             "install",
             "MiKTeX.MiKTeX",
@@ -1162,7 +1018,7 @@ async fn install_brew_cask(
         },
     );
 
-    let brew_check = command("brew").arg("--version").output().await;
+    let brew_check = cli_command("brew").arg("--version").output().await;
 
     if brew_check.is_err() || !brew_check.unwrap().status.success() {
         return Ok(InstallResult {
@@ -1193,7 +1049,7 @@ async fn install_brew_cask(
         },
     );
 
-    let mut child = command("brew")
+    let mut child = cli_command("brew")
         .args(["install", "--cask", cask])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1569,24 +1425,6 @@ echo 'tlmgr itself needs to be updated.'; exit 1"#,
         ).await;
         assert!(result.unwrap_err().contains("tlmgr install synctex failed"));
         assert_eq!(calls, "install --reinstall synctex\nupdate --self\ninstall --reinstall synctex\n");
-    }
-
-    #[test]
-    fn get_common_paths_returns_non_empty() {
-        let paths = get_common_paths("pdflatex");
-        assert!(!paths.is_empty());
-    }
-
-    #[test]
-    fn get_common_paths_all_contain_compiler_name() {
-        let paths = get_common_paths("xelatex");
-        for path in &paths {
-            assert!(
-                path.contains("xelatex"),
-                "path '{}' should contain compiler name",
-                path
-            );
-        }
     }
 
     #[test]

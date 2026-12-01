@@ -13,7 +13,9 @@ import {
 import { Tooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/features/i18n";
 import {
+  AI_TRANSLATION_ENDPOINTS,
   DEFAULT_TRANSLATION_CONFIG,
+  DEFAULT_TRANSLATION_PROMPT,
   invalidateTranslationHealth,
   probeTranslationChannels,
   readTranslationConfig,
@@ -22,7 +24,9 @@ import {
   saveTranslationKey,
   selectTranslationProvider,
   subscribeTranslationHealth,
+  TRANSLATION_GROUPS,
   TRANSLATION_LANGUAGES,
+  TRANSLATION_PROMPT_LIMIT,
   TRANSLATION_PROVIDERS,
   TRANSLATION_STORAGE,
   type TranslationConfig,
@@ -188,6 +192,8 @@ export function TranslationSettings() {
   const id = useId();
   const [config, setConfig] = useState<TranslationConfig>(DEFAULT_TRANSLATION_CONFIG);
   const [error, setError] = useState("");
+  // What the user is typing; an emptied box stays empty (the default applies) until reset.
+  const [promptDraft, setPromptDraft] = useState<string | null>(null);
   const [, refreshHealth] = useState(0);
   const requests = useRef(new Set<AbortController>());
   const latestConfigs = useRef(new Map<TranslationProvider, TranslationConfig>());
@@ -247,7 +253,12 @@ export function TranslationSettings() {
     setConfig(next);
     setError("");
     const languagesChanged = config.source !== next.source || config.target !== next.target;
-    if (languagesChanged) {
+    // Editing the prompt does not re-check the service: each check is a paid model request.
+    const promptOnly =
+      JSON.stringify({ ...next, prompt: "" }) === JSON.stringify({ ...config, prompt: "" });
+    if (promptOnly) {
+      // Nothing to re-check.
+    } else if (languagesChanged) {
       scheduleProbes(
         (Object.keys(TRANSLATION_PROVIDERS) as TranslationProvider[]).map((provider) =>
           provider === next.provider ? next : selectTranslationProvider(next, provider),
@@ -266,7 +277,7 @@ export function TranslationSettings() {
   const credentialMode = translationCredentialMode(config.provider);
   const modelProvider = config.provider === "llm";
   const health = readTranslationHealth(config);
-  const configurableEndpoint = ["llm", "deeplx", "volcano", "deepl-web"].includes(config.provider);
+  const configurableEndpoint = modelProvider || config.provider === "deeplx";
   const controls = "settings-control settings-select max-w-full";
   const docs = {
     deepl: "https://www.deepl.com/pro-api",
@@ -306,7 +317,7 @@ export function TranslationSettings() {
               </SelectValue>
             </SelectTrigger>
             <SelectContent className="settings-select-content">
-              {(["free", "web", "byok"] as const).map((providerGroup) => (
+              {TRANSLATION_GROUPS.map((providerGroup) => (
                 <SelectGroup key={providerGroup}>
                   <SelectLabel className="px-3 pb-1 pt-2 text-xs text-muted">
                     {t(`translation.groups.${providerGroup}`)}
@@ -361,15 +372,19 @@ export function TranslationSettings() {
               aria-label={t("translation.endpoint")}
               className={controls}
               value={config.baseUrl}
+              list={modelProvider ? `${id}-endpoints` : undefined}
               placeholder={
-                modelProvider
-                  ? "http://127.0.0.1:8000/v1"
-                  : config.provider === "deeplx"
-                    ? "http://127.0.0.1:1188/translate"
-                    : t("translation.webEndpointPlaceholder")
+                modelProvider ? "https://api.openai.com/v1" : "http://127.0.0.1:1188/translate"
               }
               onChange={(event) => update({ baseUrl: event.target.value })}
             />
+            {modelProvider && (
+              <datalist id={`${id}-endpoints`}>
+                {AI_TRANSLATION_ENDPOINTS.map((endpoint) => (
+                  <option key={endpoint} value={endpoint} />
+                ))}
+              </datalist>
+            )}
           </TranslationRow>
         )}
         {modelProvider && (
@@ -382,6 +397,41 @@ export function TranslationSettings() {
               onChange={(event) => update({ model: event.target.value })}
             />
           </TranslationRow>
+        )}
+        {modelProvider && (
+          <div className="space-y-2 border-b border-border/40 py-2">
+            <div className="flex items-center justify-between gap-3">
+              <label
+                htmlFor={`${id}-prompt`}
+                className="text-sm font-medium text-foreground-secondary"
+              >
+                {t("translation.prompt")}
+              </label>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!config.prompt && promptDraft === null}
+                onClick={() => {
+                  setPromptDraft(null);
+                  update({ prompt: "" });
+                }}
+              >
+                {t("translation.promptReset")}
+              </button>
+            </div>
+            <textarea
+              id={`${id}-prompt`}
+              className="settings-control min-h-28 w-full resize-y py-2 leading-relaxed"
+              value={promptDraft ?? (config.prompt || DEFAULT_TRANSLATION_PROMPT)}
+              maxLength={TRANSLATION_PROMPT_LIMIT}
+              spellCheck={false}
+              onChange={(event) => {
+                setPromptDraft(event.target.value);
+                update({ prompt: event.target.value });
+              }}
+            />
+            <p className="text-xs text-muted">{t("translation.promptHint")}</p>
+          </div>
         )}
         {config.provider === "deepl" && (
           <TranslationRow label={t("translation.endpoint")}>
@@ -474,7 +524,10 @@ export function TranslationSettings() {
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => update(DEFAULT_TRANSLATION_CONFIG)}
+            onClick={() => {
+              setPromptDraft(null);
+              update(DEFAULT_TRANSLATION_CONFIG);
+            }}
           >
             {t("translation.reset")}
           </button>

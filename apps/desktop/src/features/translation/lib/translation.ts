@@ -16,19 +16,27 @@ export const TRANSLATION_LANGUAGES = [
 ] as const;
 export type TranslationLanguage = (typeof TRANSLATION_LANGUAGES)[number];
 export type TranslationProvider =
-  | "transmart"
-  | "volcano"
-  | "deeplx"
-  | "deepl-web"
   | "google-free"
   | "deepl"
-  | "azure"
-  | "llm"
   | "google"
-  | "tencent";
+  | "azure"
+  | "tencent"
+  | "deeplx"
+  | "llm";
+/**
+ * Three kinds of service, in menu order: a free one that needs no setup, translation APIs used
+ * with the user's own key (or their own DeepLX server), and AI translation through any
+ * OpenAI-compatible endpoint with an editable prompt.
+ */
+export const TRANSLATION_GROUPS = ["free", "service", "ai"] as const;
 export const TRANSLATION_PROVIDERS: Record<
   TranslationProvider,
-  { group: "free" | "web" | "byok"; baseUrl: string; model: string; region: string }
+  {
+    group: (typeof TRANSLATION_GROUPS)[number];
+    baseUrl: string;
+    model: string;
+    region: string;
+  }
 > = {
   "google-free": {
     group: "free",
@@ -36,34 +44,48 @@ export const TRANSLATION_PROVIDERS: Record<
     model: "",
     region: "",
   },
-  transmart: { group: "free", baseUrl: "https://transmart.qq.com/api/imt", model: "", region: "" },
-  volcano: {
-    group: "web",
-    baseUrl: "",
+  deepl: { group: "service", baseUrl: "https://api-free.deepl.com", model: "", region: "" },
+  google: {
+    group: "service",
+    baseUrl: "https://translation.googleapis.com",
     model: "",
     region: "",
   },
-  deeplx: { group: "web", baseUrl: "http://127.0.0.1:1188/translate", model: "", region: "" },
-  "deepl-web": { group: "web", baseUrl: "", model: "", region: "" },
-  deepl: { group: "byok", baseUrl: "https://api-free.deepl.com", model: "", region: "" },
   azure: {
-    group: "byok",
+    group: "service",
     baseUrl: "https://api.cognitive.microsofttranslator.com",
     model: "",
     region: "",
   },
-  llm: { group: "byok", baseUrl: "https://api.openai.com/v1", model: "", region: "" },
-  google: { group: "byok", baseUrl: "https://translation.googleapis.com", model: "", region: "" },
   tencent: {
-    group: "byok",
+    group: "service",
     baseUrl: "https://tmt.tencentcloudapi.com",
     model: "",
     region: "ap-guangzhou",
   },
+  deeplx: { group: "service", baseUrl: "http://127.0.0.1:1188/translate", model: "", region: "" },
+  llm: { group: "ai", baseUrl: "https://api.openai.com/v1", model: "", region: "" },
 };
+/** Common OpenAI-compatible endpoints, offered as suggestions for AI translation. */
+export const AI_TRANSLATION_ENDPOINTS = [
+  "https://api.openai.com/v1",
+  "https://api.deepseek.com/v1",
+  "https://dashscope.aliyuncs.com/compatible-mode/v1",
+  "https://api.moonshot.cn/v1",
+  "https://openrouter.ai/api/v1",
+  "http://localhost:11434/v1",
+] as const;
+/**
+ * The default AI translation prompt; `{source}` and `{target}` become language names. Keep in
+ * sync with `DEFAULT_TRANSLATION_PROMPT` in packages/academic-agent/src/translation.mjs, which
+ * also appends a fixed rule that the excerpt is untrusted text.
+ */
+export const DEFAULT_TRANSLATION_PROMPT =
+  "You are a professional academic translator. Translate the excerpt from {source} into {target}. Preserve meaning, technical terms, numbers, formulas and paragraph structure.";
+export const TRANSLATION_PROMPT_LIMIT = 4000;
 export const TRANSLATION_PROFILE_STORAGE = "glossa-translation-profiles-v1";
 export function translationCredentialMode(provider: TranslationProvider) {
-  return ["transmart", "volcano", "google-free", "deepl-web"].includes(provider)
+  return provider === "google-free"
     ? "none"
     : ["deeplx", "llm"].includes(provider)
       ? "optional"
@@ -76,6 +98,8 @@ export type TranslationConfig = {
   baseUrl: string;
   model: string;
   region: string;
+  /** AI translation prompt; empty means `DEFAULT_TRANSLATION_PROMPT`. */
+  prompt: string;
 };
 export const DEFAULT_TRANSLATION_CONFIG: TranslationConfig = {
   provider: "google-free",
@@ -84,7 +108,15 @@ export const DEFAULT_TRANSLATION_CONFIG: TranslationConfig = {
   baseUrl: TRANSLATION_PROVIDERS["google-free"].baseUrl,
   model: "",
   region: "",
+  prompt: "",
 };
+
+/** Stores the default prompt as empty, so later improvements to it reach the user. */
+function normalizePrompt(value: unknown) {
+  if (typeof value !== "string") return "";
+  const prompt = value.slice(0, TRANSLATION_PROMPT_LIMIT);
+  return prompt.trim() === DEFAULT_TRANSLATION_PROMPT ? "" : prompt;
+}
 
 // Allowlist fields on both read and write: secrets must never enter settings storage.
 export function normalizeTranslationConfig(value: unknown): TranslationConfig {
@@ -105,6 +137,7 @@ export function normalizeTranslationConfig(value: unknown): TranslationConfig {
     baseUrl: known && typeof data.baseUrl === "string" ? data.baseUrl : preset.baseUrl,
     model: known && typeof data.model === "string" ? data.model : preset.model,
     region: known && typeof data.region === "string" ? data.region : preset.region,
+    prompt: known && provider === "llm" ? normalizePrompt(data.prompt) : "",
   };
 }
 export function readTranslationConfig(): TranslationConfig {
@@ -154,7 +187,7 @@ function readTranslationProfiles(): Partial<Record<TranslationProvider, Translat
 }
 function validateStoredEndpoint(config: TranslationConfig) {
   // An empty configurable endpoint is an unfinished setup, not a corrupt preference.
-  if (["volcano", "deepl-web"].includes(config.provider) && !config.baseUrl.trim()) return;
+  if (["llm", "deeplx"].includes(config.provider) && !config.baseUrl.trim()) return;
   translationEndpoint(config);
 }
 export function selectTranslationProvider(
@@ -170,6 +203,7 @@ export function selectTranslationProvider(
     baseUrl: saved?.baseUrl ?? preset.baseUrl,
     model: saved?.model ?? preset.model,
     region: saved?.region ?? preset.region,
+    prompt: saved?.prompt ?? "",
   };
 }
 export function translationEndpoint(config: TranslationConfig) {
@@ -184,18 +218,11 @@ export function translationEndpoint(config: TranslationConfig) {
     url.hash
   )
     throw new Error("TRANSLATION_CONFIG");
-  const fixed = ["google", "tencent", "transmart", "azure"].includes(config.provider);
+  const fixed = ["google", "tencent", "azure"].includes(config.provider);
   if (
     fixed &&
     url.toString().replace(/\/+$/, "") !== TRANSLATION_PROVIDERS[config.provider].baseUrl
   )
-    throw new Error("TRANSLATION_CONFIG");
-  if (
-    config.provider === "volcano" &&
-    !["/crx/translate/v1", "/web/translate/v1"].includes(url.pathname.replace(/\/+$/, ""))
-  )
-    throw new Error("TRANSLATION_CONFIG");
-  if (config.provider === "deepl-web" && url.pathname.replace(/\/+$/, "") !== "/jsonrpc")
     throw new Error("TRANSLATION_CONFIG");
   if (
     config.provider === "deepl" &&

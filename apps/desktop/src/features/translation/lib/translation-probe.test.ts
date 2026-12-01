@@ -22,12 +22,9 @@ beforeEach(() => {
 
 describe("automatic translation probes", () => {
   it("checks keyless channels without reading paper content or credentials for those channels", async () => {
-    const configs = [
-      DEFAULT_TRANSLATION_CONFIG,
-      selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, "transmart"),
-    ];
+    const configs = [DEFAULT_TRANSLATION_CONFIG];
     await probeTranslationChannels(configs, new AbortController().signal);
-    expect(mock.invoke).toHaveBeenCalledTimes(2);
+    expect(mock.invoke).toHaveBeenCalledTimes(1);
     for (const config of configs) {
       expect(mock.invoke).toHaveBeenCalledWith("translation_request", {
         config,
@@ -37,9 +34,9 @@ describe("automatic translation probes", () => {
     }
   });
   it("skips missing keys, endpoints and models without making a translation request", async () => {
-    const configs = (
-      ["google", "deepl", "azure", "tencent", "volcano", "deepl-web", "llm"] as const
-    ).map((provider) => selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, provider));
+    const configs = (["google", "deepl", "azure", "tencent", "llm"] as const).map((provider) =>
+      selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, provider),
+    );
     await probeTranslationChannels(configs, new AbortController().signal);
     expect(
       mock.invoke.mock.calls.filter(([command]) => command === "translation_request"),
@@ -69,9 +66,11 @@ describe("automatic translation probes", () => {
     });
   });
   it("limits a batch to two simultaneous requests and stops queued requests on cancellation", async () => {
-    const configs = (["google-free", "transmart", "deeplx"] as const).map((provider) =>
-      selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, provider),
-    );
+    const configs = [
+      DEFAULT_TRANSLATION_CONFIG,
+      selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, "deeplx"),
+      { ...selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, "llm"), model: "translator" },
+    ];
     const finish: ((value: string) => void)[] = [];
     mock.invoke.mockImplementation(() => new Promise<string>((resolve) => finish.push(resolve)));
     const controller = new AbortController();

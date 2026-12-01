@@ -1,17 +1,20 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_TRANSLATION_CONFIG,
+  DEFAULT_TRANSLATION_PROMPT,
   normalizeTranslationConfig,
   readTranslationConfig,
   readTranslationKey,
   saveTranslationConfig,
   saveTranslationKey,
   selectTranslationProvider,
+  TRANSLATION_PROMPT_LIMIT,
   TRANSLATION_PROVIDERS,
   TRANSLATION_STORAGE,
   type TranslationConfig,
   translateText,
-  translationEndpoint,
   translationErrorKey,
   translationKeyScope,
 } from "./translation";
@@ -97,34 +100,50 @@ describe("translation configuration", () => {
       JSON.stringify(["", "translation-google-key", "https://translation.googleapis.com"]),
     );
   });
-  it("persists unfinished web setup without inventing a usable endpoint", async () => {
-    for (const provider of ["volcano", "deepl-web"] as const) {
-      const config = selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, provider);
-      expect(config.baseUrl).toBe("");
+  it("persists an unfinished AI or DeepLX endpoint without making a request", async () => {
+    for (const provider of ["llm", "deeplx"] as const) {
+      const config = {
+        ...selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, provider),
+        baseUrl: "",
+      };
       saveTranslationConfig(config);
       expect(readTranslationConfig()).toEqual(config);
       await expect(translateText("Hello", config)).rejects.toThrow("TRANSLATION_ENDPOINT");
     }
     expect(mock.invoke).not.toHaveBeenCalled();
   });
-  it("keeps DeepLX and DeepL web protocols separate and validates configurable web URLs", () => {
-    const web = selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, "deepl-web");
-    expect(translationEndpoint({ ...web, baseUrl: "https://translate.example/jsonrpc" })).toBe(
-      "https://translate.example/jsonrpc",
+  it("moves users of removed web channels to the free Google service", () => {
+    for (const provider of ["transmart", "volcano", "deepl-web"]) {
+      mock.storage.set(
+        TRANSLATION_STORAGE,
+        JSON.stringify({ provider, baseUrl: "https://translate.example/jsonrpc", target: "ko" }),
+      );
+      expect(readTranslationConfig()).toEqual({ ...DEFAULT_TRANSLATION_CONFIG, target: "ko" });
+    }
+  });
+  it("keeps a custom AI prompt, stores the default as empty and caps its length", () => {
+    const ai = selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, "llm");
+    saveTranslationConfig({ ...ai, prompt: "Translate {source} to {target}, formally." });
+    expect(readTranslationConfig().prompt).toBe("Translate {source} to {target}, formally.");
+    expect(selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, "llm").prompt).toBe(
+      "Translate {source} to {target}, formally.",
     );
-    expect(() =>
-      translationEndpoint({ ...web, baseUrl: "https://translate.example/translate" }),
-    ).toThrow("TRANSLATION_CONFIG");
-    const volcano = selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, "volcano");
-    expect(
-      translationEndpoint({ ...volcano, baseUrl: "https://translate.example/crx/translate/v1" }),
-    ).toBe("https://translate.example/crx/translate/v1");
-    expect(() =>
-      translationEndpoint({
-        ...volcano,
-        baseUrl: "https://user:secret@translate.example/crx/translate/v1",
-      }),
-    ).toThrow("TRANSLATION_CONFIG");
+    saveTranslationConfig({ ...ai, prompt: ` ${DEFAULT_TRANSLATION_PROMPT} ` });
+    expect(readTranslationConfig().prompt).toBe("");
+    expect(normalizeTranslationConfig({ ...ai, prompt: "x".repeat(5000) }).prompt).toHaveLength(
+      TRANSLATION_PROMPT_LIMIT,
+    );
+    // Only AI translation has a prompt.
+    expect(normalizeTranslationConfig({ ...DEFAULT_TRANSLATION_CONFIG, prompt: "x" }).prompt).toBe(
+      "",
+    );
+  });
+  it("keeps the default prompt identical to the one the runtime uses", () => {
+    const runtime = readFileSync(
+      resolve(__dirname, "../../../../../../packages/academic-agent/src/translation.mjs"),
+      "utf8",
+    );
+    expect(runtime).toContain(JSON.stringify(DEFAULT_TRANSLATION_PROMPT));
   });
   it("allowlists persisted fields so credentials cannot enter preferences", () => {
     const extra = {
@@ -207,9 +226,7 @@ describe("translation configuration", () => {
       "translation.webUnavailable",
     );
     expect(translationErrorKey("TRANSLATION_HTTP 403", "google")).toBe("translation.keyError");
-    expect(translationErrorKey("TRANSLATION_ENDPOINT", "volcano")).toBe(
-      "translation.endpointRequired",
-    );
+    expect(translationErrorKey("TRANSLATION_ENDPOINT", "llm")).toBe("translation.endpointRequired");
     expect(translationErrorKey("TRANSLATION_KEY")).toBe("translation.keyError");
   });
   it("updates channel health from actual requests, including sanitized failure reasons", async () => {

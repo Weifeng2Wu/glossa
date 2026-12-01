@@ -3,10 +3,13 @@ import { act, createElement, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  AI_TRANSLATION_ENDPOINTS,
   DEFAULT_TRANSLATION_CONFIG,
+  DEFAULT_TRANSLATION_PROMPT,
   invalidateTranslationHealth,
   selectTranslationProvider,
   TRANSLATION_PROVIDERS,
+  TRANSLATION_STORAGE,
   type TranslationProvider,
 } from "@/features/translation";
 import { TranslationSettings } from "./translation-settings";
@@ -96,11 +99,7 @@ describe("translation settings UI", () => {
     expect(host.querySelector('input[type="password"]')).toBeNull();
     await advance();
     const calls = mock.invoke.mock.calls.filter(([command]) => command === "translation_request");
-    expect(calls.map(([, args]) => args.config.provider).sort()).toEqual([
-      "deeplx",
-      "google-free",
-      "transmart",
-    ]);
+    expect(calls.map(([, args]) => args.config.provider).sort()).toEqual(["deeplx", "google-free"]);
     for (const [, args] of calls) expect(args.text).toBe("Hello world.");
     expect(host.textContent).not.toContain("你好");
     for (const key of ["description", "statusHint", "noKeyHint", "byokHint", "webHint", "privacy"])
@@ -135,7 +134,7 @@ describe("translation settings UI", () => {
     );
     expect(
       mock.invoke.mock.calls.filter(([command]) => command === "translation_request"),
-    ).toHaveLength(4);
+    ).toHaveLength(3);
     expect(provider().querySelector('[data-translation-status="available"]')).not.toBeNull();
   });
   it("masks stored credentials and treats empty focus/blur as no replacement", async () => {
@@ -166,9 +165,10 @@ describe("translation settings UI", () => {
     await advance();
     expect(provider().querySelector('[data-translation-status="available"]')).not.toBeNull();
   });
-  it("switching to web services hides keys while Tencent has separate credentials", async () => {
+  it("the free service has no key field while Tencent has separate credentials", async () => {
     await render();
-    await chooseChannel("transmart");
+    await chooseChannel("deepl");
+    await chooseChannel("google-free");
     expect(host.querySelector('input[type="password"]')).toBeNull();
     await chooseChannel("tencent");
     expect(host.querySelectorAll('input[type="password"]')).toHaveLength(2);
@@ -210,24 +210,53 @@ describe("translation settings UI", () => {
       }),
     );
   });
-  it("keeps unfinished compatible services selectable without asking for a key", async () => {
+  it("AI translation offers endpoint suggestions and an editable prompt that is not re-checked", async () => {
     await render();
-    await chooseChannel("deepl-web");
-    expect(host.querySelector('input[type="password"]')).toBeNull();
-    expect(host.textContent).not.toContain("translation.deeplWebHint");
-    expect(host.textContent).not.toContain("translation.configError");
+    await chooseChannel("llm");
+    const endpoint = host.querySelector<HTMLInputElement>(
+      'input[aria-label="translation.endpoint"]',
+    );
+    const suggestions = endpoint?.list?.querySelectorAll("option") ?? [];
+    expect([...suggestions].map((option) => option.value)).toEqual([...AI_TRANSLATION_ENDPOINTS]);
+    const prompt = host.querySelector<HTMLTextAreaElement>("textarea");
+    if (!prompt) throw new Error("Missing prompt");
+    expect(prompt.value).toBe(DEFAULT_TRANSLATION_PROMPT);
+    expect(host.textContent).toContain("translation.promptHint");
     const test = [...host.querySelectorAll("button")].find(
       (button) => button.textContent === "translation.test",
     );
     await act(async () => test?.click());
     await advance(400);
+    // No model yet: nothing is sent.
     expect(provider().querySelector('[data-translation-status="unconfigured"]')).not.toBeNull();
-    expect(
+    const aiRequests = () =>
       mock.invoke.mock.calls.filter(
-        ([command, args]) =>
-          command === "translation_request" && args.config.provider === "deepl-web",
-      ),
-    ).toHaveLength(0);
+        ([command, args]) => command === "translation_request" && args.config.provider === "llm",
+      );
+    expect(aiRequests()).toHaveLength(0);
+
+    const setText = async (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+          prompt,
+          value,
+        );
+        prompt.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await setText("");
+    expect(prompt.value).toBe("");
+    await setText("Translate {source} into {target} for reviewers.");
+    await advance(400);
+    expect(aiRequests()).toHaveLength(0);
+    expect(JSON.parse(mock.storage.get(TRANSLATION_STORAGE) ?? "{}").prompt).toBe(
+      "Translate {source} into {target} for reviewers.",
+    );
+    const reset = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "translation.promptReset",
+    );
+    await act(async () => reset?.click());
+    expect(prompt.value).toBe(DEFAULT_TRANSLATION_PROMPT);
+    expect(JSON.parse(mock.storage.get(TRANSLATION_STORAGE) ?? "{}").prompt).toBe("");
   });
   it("does not send duplicate initial probes under StrictMode", async () => {
     await act(async () =>
@@ -236,7 +265,7 @@ describe("translation settings UI", () => {
     await advance();
     expect(
       mock.invoke.mock.calls.filter(([command]) => command === "translation_request"),
-    ).toHaveLength(3);
+    ).toHaveLength(2);
   });
   it("does not let a late automatic response relight a closed settings panel", async () => {
     const resolve: ((text: string) => void)[] = [];

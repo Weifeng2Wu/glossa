@@ -7,6 +7,43 @@ use super::util::cli_search_paths;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+/// A path TeX can run from on every platform: printable ASCII without spaces.
+fn portable(path: &Path) -> bool {
+    path.to_str()
+        .is_some_and(|text| text.chars().all(|c| c.is_ascii_graphic()))
+}
+
+/// Where Glossa installs its own TinyTeX, as `<root>/TinyTeX`. On Windows this is
+/// `%LOCALAPPDATA%\Glossa`, or `%ProgramData%\Glossa` when the user folder has spaces or
+/// non-ASCII characters, which TeX cannot run from (TinyTeX's own installer does the same).
+/// On macOS and Linux it is `~/.glossa`, beside the other tools Glossa installs.
+fn managed_root_from(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let var = |name: &str| {
+        env(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    if cfg!(windows) {
+        var("LOCALAPPDATA")
+            .map(|base| base.join("Glossa"))
+            .filter(|root| portable(root))
+            .or_else(|| var("ProgramData").map(|base| base.join("Glossa")))
+    } else {
+        var("HOME").map(|home| home.join(".glossa"))
+    }
+}
+
+pub fn managed_tex_root() -> Option<PathBuf> {
+    managed_root_from(|name| std::env::var_os(name))
+}
+
+/// `bin/<platform>` directories of Glossa's own TinyTeX, if installed.
+pub fn managed_bin_dirs() -> Vec<PathBuf> {
+    managed_tex_root()
+        .map(|root| bin_dirs(&root.join("TinyTeX")))
+        .unwrap_or_default()
+}
+
 /// `<root>/bin/<platform>` directories of a TeX Live or TinyTeX tree.
 fn bin_dirs(root: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(root.join("bin")) else {
@@ -104,10 +141,14 @@ fn fallback_dirs(env: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
     dirs
 }
 
-/// The fresh CLI search path followed by TeX install locations, without duplicates.
+/// Glossa's own TinyTeX first, then the fresh CLI search path and TeX install locations,
+/// without duplicates.
 pub fn tex_search_paths() -> Vec<PathBuf> {
-    let mut paths = cli_search_paths();
-    for dir in fallback_dirs(|name| std::env::var_os(name)) {
+    let mut paths = managed_bin_dirs();
+    for dir in cli_search_paths()
+        .into_iter()
+        .chain(fallback_dirs(|name| std::env::var_os(name)))
+    {
         if !paths.contains(&dir) {
             paths.push(dir);
         }
@@ -201,6 +242,35 @@ mod tests {
         });
         assert_eq!(find_tex_program("pdflatex", &dirs), Some(pdflatex));
         assert_eq!(find_tex_program("tlmgr", &dirs), Some(tlmgr));
+    }
+
+    #[test]
+    fn managed_root_avoids_paths_tex_cannot_use() {
+        let root = |local: &str| {
+            managed_root_from(|name| match name {
+                "LOCALAPPDATA" => Some(local.into()),
+                "ProgramData" => Some("C:\\ProgramData".into()),
+                "HOME" => Some("/home/kim".into()),
+                _ => None,
+            })
+        };
+        if cfg!(windows) {
+            assert_eq!(
+                root("C:\\Users\\kim\\AppData\\Local"),
+                Some(PathBuf::from("C:\\Users\\kim\\AppData\\Local\\Glossa"))
+            );
+            for unusable in [
+                "C:\\Users\\김민수\\AppData\\Local",
+                "C:\\Users\\Min Su\\AppData\\Local",
+            ] {
+                assert_eq!(
+                    root(unusable),
+                    Some(PathBuf::from("C:\\ProgramData\\Glossa"))
+                );
+            }
+        } else {
+            assert_eq!(root(""), Some(PathBuf::from("/home/kim/.glossa")));
+        }
     }
 
     #[test]

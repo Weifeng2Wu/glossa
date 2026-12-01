@@ -5,6 +5,7 @@ pub mod cloud_backup;
 pub mod embedding;
 mod agent_runtime;
 mod tex_env;
+mod tinytex;
 pub mod external_agent;
 pub mod fs;
 pub mod fonts;

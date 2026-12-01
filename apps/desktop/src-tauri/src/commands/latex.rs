@@ -523,7 +523,7 @@ pub async fn latex_get_distributions() -> Result<Vec<LaTeXDistribution>, String>
         distributions.push(LaTeXDistribution {
             name: "TinyTeX".to_string(),
             id: "tinytex".to_string(),
-            description: "Recommended. Lightweight (~150MB), cross-platform, with on-demand package installation.".to_string(),
+            description: "Recommended. Installed by Glossa into its own folder (~70 MB download); your PATH is not changed. Add packages later with tlmgr.".to_string(),
             install_command: Some("tinytex-install".to_string()), // Special marker for our installer
             download_url: Some("https://yihui.org/tinytex/".to_string()),
         });
@@ -549,7 +549,7 @@ pub async fn latex_get_distributions() -> Result<Vec<LaTeXDistribution>, String>
         distributions.push(LaTeXDistribution {
             name: "TinyTeX".to_string(),
             id: "tinytex".to_string(),
-            description: "Recommended. Lightweight (~150MB), cross-platform, with on-demand package installation.".to_string(),
+            description: "Recommended. Installed by Glossa into its own folder (~70 MB download); your PATH is not changed. Add packages later with tlmgr.".to_string(),
             install_command: Some("tinytex-install".to_string()), // Special marker for our installer
             download_url: Some("https://yihui.org/tinytex/".to_string()),
         });
@@ -576,7 +576,7 @@ pub async fn latex_get_distributions() -> Result<Vec<LaTeXDistribution>, String>
         distributions.push(LaTeXDistribution {
             name: "TinyTeX".to_string(),
             id: "tinytex".to_string(),
-            description: "Recommended. Lightweight (~150MB), cross-platform, with on-demand package installation.".to_string(),
+            description: "Recommended. Installed by Glossa into its own folder (~70 MB download); your PATH is not changed. Add packages later with tlmgr.".to_string(),
             install_command: Some("tinytex-install".to_string()), // Special marker for our installer
             download_url: Some("https://yihui.org/tinytex/".to_string()),
         });
@@ -647,6 +647,11 @@ pub async fn latex_install(
         },
     );
 
+    // TinyTeX is installed by Glossa itself, the same way on every platform.
+    if distribution_id == "tinytex" {
+        return super::tinytex::install(&app).await;
+    }
+
     #[cfg(target_os = "windows")]
     {
         return install_windows(&app, &distribution_id).await;
@@ -669,7 +674,6 @@ pub async fn latex_install(
 #[cfg(target_os = "windows")]
 async fn install_windows(app: &AppHandle, distribution_id: &str) -> Result<InstallResult, String> {
     match distribution_id {
-        "tinytex" => install_tinytex_windows(app).await,
         "miktex" => install_miktex_windows(app).await,
         _ => Ok(InstallResult {
             success: false,
@@ -678,122 +682,6 @@ async fn install_windows(app: &AppHandle, distribution_id: &str) -> Result<Insta
                     .to_string(),
             needs_restart: false,
         }),
-    }
-}
-
-#[cfg(target_os = "windows")]
-async fn install_tinytex_windows(app: &AppHandle) -> Result<InstallResult, String> {
-    let _ = app.emit(
-        "latex-install-progress",
-        InstallProgress {
-            stage: "downloading".to_string(),
-            message: "Downloading TinyTeX installer...".to_string(),
-            progress: Some(0.1),
-        },
-    );
-
-    // Download the install script
-    let temp_dir = std::env::temp_dir();
-    let script_path = temp_dir.join("install-tinytex.bat");
-
-    let mut child = command("powershell")
-        .args([
-            "-NoProfile",
-            "-Command",
-            &format!(
-                "Invoke-WebRequest -Uri 'https://yihui.org/tinytex/install-bin-windows.bat' -OutFile '{}'",
-                script_path.display()
-            ),
-        ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("Failed to download installer: {}", e))?;
-
-    let status = child
-        .wait()
-        .await
-        .map_err(|e| format!("Download failed: {}", e))?;
-
-    if !status.success() {
-        return Ok(InstallResult {
-            success: false,
-            message: "Failed to download TinyTeX installer. Please check your internet connection or download manually from https://yihui.org/tinytex/".to_string(),
-            needs_restart: false,
-        });
-    }
-
-    let _ = app.emit(
-        "latex-install-progress",
-        InstallProgress {
-            stage: "installing".to_string(),
-            message: "Installing TinyTeX... This may take a few minutes.".to_string(),
-            progress: Some(0.3),
-        },
-    );
-
-    // Run the install script
-    let mut child = command("cmd")
-        .args(["/c", &script_path.to_string_lossy()])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("Failed to run installer: {}", e))?;
-
-    // Stream output
-    if let Some(stdout) = child.stdout.take() {
-        let app_clone = app.clone();
-        tokio::spawn(async move {
-            let reader = BufReader::new(stdout);
-            let mut lines = reader.lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                let _ = app_clone.emit(
-                    "latex-install-progress",
-                    InstallProgress {
-                        stage: "installing".to_string(),
-                        message: line,
-                        progress: None,
-                    },
-                );
-            }
-        });
-    }
-
-    let status = child
-        .wait()
-        .await
-        .map_err(|e| format!("Installation failed: {}", e))?;
-
-    // Clean up
-    let _ = std::fs::remove_file(&script_path);
-
-    if status.success() {
-        let detected = is_compiler_detectable_after_install().await;
-        let _ = app.emit(
-            "latex-install-progress",
-            InstallProgress {
-                stage: "complete".to_string(),
-                message: "TinyTeX installed successfully!".to_string(),
-                progress: Some(1.0),
-            },
-        );
-
-        Ok(InstallResult {
-            success: true,
-            message: if detected {
-                "TinyTeX installed successfully and compiler detection is ready.".to_string()
-            } else {
-                "TinyTeX installed successfully. Please restart the application to detect the new installation."
-                    .to_string()
-            },
-            needs_restart: !detected,
-        })
-    } else {
-        Ok(InstallResult {
-            success: false,
-            message: "Installation failed. Please try downloading TinyTeX manually from https://yihui.org/tinytex/".to_string(),
-            needs_restart: false,
-        })
     }
 }
 
@@ -898,108 +786,12 @@ async fn install_miktex_windows(app: &AppHandle) -> Result<InstallResult, String
 #[cfg(target_os = "macos")]
 async fn install_macos(app: &AppHandle, distribution_id: &str) -> Result<InstallResult, String> {
     match distribution_id {
-        "tinytex" => install_tinytex_unix(app).await,
         "mactex" | "basictex" => install_brew_cask(app, distribution_id).await,
         _ => Ok(InstallResult {
             success: false,
             message: "Unknown distribution".to_string(),
             needs_restart: false,
         }),
-    }
-}
-
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-async fn install_tinytex_unix(app: &AppHandle) -> Result<InstallResult, String> {
-    let _ = app.emit(
-        "latex-install-progress",
-        InstallProgress {
-            stage: "downloading".to_string(),
-            message: "Downloading and installing TinyTeX...".to_string(),
-            progress: Some(0.1),
-        },
-    );
-
-    // Use curl to download and execute the install script
-    let mut child = command("sh")
-        .args([
-            "-c",
-            "curl -sL 'https://yihui.org/tinytex/install-bin-unix.sh' | sh",
-        ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("Failed to start installer: {}", e))?;
-
-    // Stream stdout
-    if let Some(stdout) = child.stdout.take() {
-        let app_clone = app.clone();
-        tokio::spawn(async move {
-            let reader = BufReader::new(stdout);
-            let mut lines = reader.lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                let _ = app_clone.emit(
-                    "latex-install-progress",
-                    InstallProgress {
-                        stage: "installing".to_string(),
-                        message: line,
-                        progress: None,
-                    },
-                );
-            }
-        });
-    }
-
-    // Stream stderr (TinyTeX installer outputs progress to stderr)
-    if let Some(stderr) = child.stderr.take() {
-        let app_clone = app.clone();
-        tokio::spawn(async move {
-            let reader = BufReader::new(stderr);
-            let mut lines = reader.lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                let _ = app_clone.emit(
-                    "latex-install-progress",
-                    InstallProgress {
-                        stage: "installing".to_string(),
-                        message: line,
-                        progress: None,
-                    },
-                );
-            }
-        });
-    }
-
-    let status = child
-        .wait()
-        .await
-        .map_err(|e| format!("Installation failed: {}", e))?;
-
-    if status.success() {
-        let detected = is_compiler_detectable_after_install().await;
-        let _ = app.emit(
-            "latex-install-progress",
-            InstallProgress {
-                stage: "complete".to_string(),
-                message: "TinyTeX installed successfully!".to_string(),
-                progress: Some(1.0),
-            },
-        );
-
-        Ok(InstallResult {
-            success: true,
-            message: if detected {
-                "TinyTeX installed successfully and compiler detection is ready.".to_string()
-            } else {
-                "TinyTeX installed successfully. Please restart the application to detect the new installation."
-                    .to_string()
-            },
-            needs_restart: !detected,
-        })
-    } else {
-        Ok(InstallResult {
-            success: false,
-            message: "Installation failed. Please try downloading TinyTeX manually from https://yihui.org/tinytex/".to_string(),
-            needs_restart: false,
-        })
     }
 }
 
@@ -1120,11 +912,6 @@ async fn install_brew_cask(
 
 #[cfg(target_os = "linux")]
 async fn install_linux(app: &AppHandle, distribution_id: &str) -> Result<InstallResult, String> {
-    // TinyTeX can be installed without sudo
-    if distribution_id == "tinytex" {
-        return install_tinytex_unix(app).await;
-    }
-
     let install_cmd = get_linux_install_command(distribution_id);
 
     if install_cmd.starts_with('#') {

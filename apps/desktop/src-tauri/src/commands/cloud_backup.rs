@@ -33,9 +33,20 @@ pub async fn cloud_backup_request(
         request["projectPath"] = json!(root.to_string_lossy());
     }
     if operation == "restore" {
+        // The dialog starts in the projects folder when one is set; the user still decides.
+        let start = match request.get("defaultDirectory").and_then(Value::as_str) {
+            Some(directory) => tokio::fs::metadata(directory).await
+                .is_ok_and(|metadata| metadata.is_dir())
+                .then(|| std::path::PathBuf::from(directory)),
+            None => None,
+        };
         let dialog_app = app.clone();
         let destination = tauri::async_runtime::spawn_blocking(move || {
-            dialog_app.dialog().file().blocking_pick_folder()
+            let dialog = dialog_app.dialog().file();
+            match start {
+                Some(directory) => dialog.set_directory(directory),
+                None => dialog,
+            }.blocking_pick_folder()
         }).await.map_err(|_| "CLOUD_LOCAL")?;
         let Some(destination) = destination else { return Ok(Value::Null); };
         request["destination"] = json!(destination.into_path().map_err(|_| "CLOUD_PATH")?.to_string_lossy());

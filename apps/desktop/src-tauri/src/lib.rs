@@ -76,6 +76,8 @@ pub fn run() {
             commands::fonts::list_system_fonts,
             commands::storage::app_storage_request,
             commands::cloud_backup::cloud_backup_request,
+            commands::projects::projects_list,
+            commands::projects::projects_create,
             commands::layout_parser::layout_parser_request,
             commands::translation::translation_request,
             commands::library::library_import_pdf,

@@ -16,7 +16,18 @@ export interface CloudCredentials {
 export interface CloudSnapshot {
   key: string;
   createdAt: string;
+  /** Folder name when the snapshot was taken. */
   project: string;
+  /** Stable ID from `.glossa/project.json`; `null` for snapshots made before project IDs. */
+  projectId: string | null;
+  device: string | null;
+}
+export interface CloudSnapshotGroup {
+  id: string;
+  name: string;
+  projectId: string | null;
+  current: boolean;
+  snapshots: CloudSnapshot[];
 }
 export interface CloudBackupResult extends CloudSnapshot {
   fileCount: number;
@@ -53,6 +64,7 @@ export function cloudErrorKey(error: unknown) {
     CLOUD_TIMEOUT: "cloudBackup.errors.network",
     CLOUD_BUSY: "cloudBackup.errors.busy",
     CLOUD_PROJECT: "cloudBackup.errors.project",
+    CLOUD_PROJECT_ID: "cloudBackup.errors.projectId",
     CLOUD_PATH: "cloudBackup.errors.path",
     CLOUD_SIZE_LIMIT: "cloudBackup.errors.size",
     CLOUD_CHANGED: "cloudBackup.errors.changed",
@@ -63,4 +75,26 @@ export function cloudErrorKey(error: unknown) {
     CLOUD_FLUSH: "cloudBackup.errors.flush",
   };
   return keys[code] ?? "cloudBackup.errors.local";
+}
+
+/**
+ * Groups newest-first snapshots by project. Legacy snapshots, which have no project ID, are
+ * grouped by folder name. The open project comes first; the rest follow by latest snapshot.
+ */
+export function groupSnapshots(snapshots: CloudSnapshot[], currentProjectId: string | null) {
+  const groups = new Map<string, CloudSnapshotGroup>();
+  for (const snapshot of snapshots) {
+    const id = snapshot.projectId ?? `legacy:${snapshot.project}`;
+    const group = groups.get(id);
+    if (group) group.snapshots.push(snapshot);
+    else
+      groups.set(id, {
+        id,
+        name: snapshot.project,
+        projectId: snapshot.projectId,
+        current: currentProjectId !== null && snapshot.projectId === currentProjectId,
+        snapshots: [snapshot],
+      });
+  }
+  return [...groups.values()].sort((left, right) => Number(right.current) - Number(left.current));
 }

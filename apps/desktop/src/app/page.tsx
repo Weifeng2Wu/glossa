@@ -132,6 +132,7 @@ import {
 } from "@/features/workbench";
 import { RecentProjects } from "@/features/workspace/components/recent-projects";
 import { FileSidebarPanel } from "@/features/workspace/components/sidebar-file-panel";
+import { projectsErrorKey, useProjectsRoot } from "@/features/workspace/lib/projects-root";
 import { useRecentProjects } from "@/features/workspace/lib/recent-projects";
 import { buildBasenameIndex, type TreeNode } from "@/features/workspace/lib/tree-index";
 import { throttle } from "@/lib/async";
@@ -211,6 +212,8 @@ export default function EditorPage() {
   const { toast } = useToast();
   const { t } = useI18n();
   const recentProjects = useRecentProjects();
+  const projectsRoot = useProjectsRoot();
+  const [newProjectDialog, setNewProjectDialog] = useState(false);
   const resize = usePanelResize();
   // ── Shell layout ──────────────────────────────────────────────────────────
   const [showSidebar, setShowSidebar] = useState(false);
@@ -738,6 +741,7 @@ export default function EditorPage() {
   });
   const cloudBackup = useCloudBackup({
     projectPath,
+    projectsRoot: projectsRoot.root,
     busy: gitBusy || backup.running || daemon.isOpeningProject,
     flush: editor.flush,
   });
@@ -1370,6 +1374,15 @@ export default function EditorPage() {
             keys={keys("openProject")}
             onOpenFolder={() => void openFolder()}
             onSelect={(path) => void changeWorkspace(path)}
+            projectsRoot={projectsRoot.root}
+            folders={projectsRoot.folders}
+            onMenuOpen={() => void projectsRoot.refresh()}
+            onNewProject={() => setNewProjectDialog(true)}
+            onChooseProjectsRoot={() =>
+              void projectsRoot
+                .choose(t("workbench.project.chooseRootTitle"))
+                .catch(() => toast(t("workbench.project.errors.root"), "error"))
+            }
           />
         </div>
 
@@ -1790,6 +1803,29 @@ export default function EditorPage() {
         />
       )}
 
+      {newProjectDialog && projectsRoot.root && (
+        <InputDialog
+          title={t("workbench.project.newProjectTitle", { path: projectsRoot.root })}
+          validator={(value) =>
+            !value.trim()
+              ? t("workbench.project.errors.name")
+              : projectsRoot.folders.some(
+                    (folder) => folder.name.toLowerCase() === value.trim().toLowerCase(),
+                  )
+                ? t("workbench.project.errors.exists")
+                : null
+          }
+          onCancel={() => setNewProjectDialog(false)}
+          onConfirm={async (value) => {
+            setNewProjectDialog(false);
+            try {
+              await changeWorkspace(await projectsRoot.create(value.trim()));
+            } catch (error) {
+              toast(t(projectsErrorKey(error)), "error");
+            }
+          }}
+        />
+      )}
       {createDialog && (
         <InputDialog
           title={t(

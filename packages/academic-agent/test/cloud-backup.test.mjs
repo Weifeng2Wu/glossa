@@ -1,12 +1,26 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { CloudBackup, DEFAULT_CLOUD_CONFIG, validateManifest } from "../src/cloud-backup.mjs";
+import {
+  CloudBackup,
+  DEFAULT_CLOUD_CONFIG,
+  projectIdentity,
+  validateManifest,
+} from "../src/cloud-backup.mjs";
 import { ObjectStore, sha256, validateCloudConfig } from "../src/object-store.mjs";
 import { AppDatabase } from "../src/storage.mjs";
 
@@ -135,6 +149,99 @@ test("incremental snapshots restore files and preserve older versions and deleti
     ),
     false,
   );
+});
+
+test("a project keeps its identity across renames and restores, apart from same-named projects", async (context) => {
+  const { project, backup, directory } = await fixture(context);
+  await writeFile(path.join(project, "main.tex"), "thesis");
+  const first = await backup.backup(project);
+  const stored = JSON.parse(await readFile(path.join(project, ".glossa", "project.json"), "utf8"));
+  assert.equal(first.projectId, stored.id);
+  assert.match(first.key, new RegExp(`^glossa/projects/${first.projectId}/snapshots/`));
+  assert.equal(first.device, os.hostname().slice(0, 64));
+
+  const moved = path.join(directory, "thesis-v2");
+  await rename(project, moved);
+  await writeFile(path.join(moved, "main.tex"), "thesis, revised");
+  const second = await backup.backup(moved);
+  assert.equal(second.projectId, first.projectId);
+  assert.equal(second.project, "thesis-v2");
+
+  const other = path.join(directory, "elsewhere", "研究项目");
+  await mkdir(other, { recursive: true });
+  await writeFile(path.join(other, "main.tex"), "unrelated project, same folder name");
+  const unrelated = await backup.backup(other);
+  assert.notEqual(unrelated.projectId, first.projectId);
+
+  const history = await backup.list();
+  assert.deepEqual(
+    history.map((snapshot) => snapshot.projectId),
+    [unrelated.projectId, first.projectId, first.projectId],
+  );
+  assert.equal(history[2]?.device, os.hostname().slice(0, 64));
+
+  const restored = await backup.restore(first.key, directory);
+  assert.equal(await projectIdentity(restored.directory), first.projectId);
+  await writeFile(path.join(restored.directory, "main.tex"), "continued after restore");
+  assert.equal((await backup.backup(restored.directory)).projectId, first.projectId);
+});
+
+test("legacy snapshots stay listable and restorable; history is capped per project", async (context) => {
+  const { project, backup, directory, objects } = await fixture(context);
+  const body = Buffer.from("legacy content");
+  objects.set(`glossa/blobs/${sha256(body)}`, body);
+  const legacyKey = `glossa/snapshots/2026-01-01T00-00-00-000Z--${Buffer.from("old").toString("base64url")}--${"0".repeat(8)}-0000-4000-8000-${"0".repeat(12)}.json`;
+  objects.set(
+    legacyKey,
+    Buffer.from(
+      JSON.stringify({
+        version: 1,
+        project: "old",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        files: [{ path: "note.md", size: body.length, sha256: sha256(body) }],
+      }),
+    ),
+  );
+  await writeFile(path.join(project, "note.md"), "current");
+  const current = await backup.backup(project);
+  const busy = "11111111-1111-4111-8111-111111111111";
+  for (let index = 0; index < 60; index++)
+    objects.set(
+      `glossa/projects/${busy}/snapshots/2026-06-01T00-00-${String(index).padStart(2, "0")}-000Z--YnVzeQ--ZGV2aWNl--${busy}.json`,
+      Buffer.from("{}"),
+    );
+  const history = await backup.list();
+  assert.equal(history.filter((snapshot) => snapshot.projectId === busy).length, 50);
+  assert.equal(history.filter((snapshot) => snapshot.projectId === current.projectId).length, 1);
+  const legacy = history.find((snapshot) => snapshot.key === legacyKey);
+  assert.deepEqual(legacy && { ...legacy, key: undefined }, {
+    key: undefined,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    project: "old",
+    projectId: null,
+    device: null,
+  });
+  const restored = await backup.restore(legacyKey, directory);
+  assert.equal(await readFile(path.join(restored.directory, "note.md"), "utf8"), "legacy content");
+  assert.equal(await projectIdentity(restored.directory), null);
+});
+
+test("snapshots must match their project and identity files must be safe", async (context) => {
+  const { project, backup, directory, objects } = await fixture(context);
+  await writeFile(path.join(project, "note.md"), "data");
+  const snapshot = await backup.backup(project);
+  const forged = snapshot.key.replace(snapshot.projectId, "22222222-2222-4222-8222-222222222222");
+  objects.set(forged, objects.get(snapshot.key));
+  await assert.rejects(backup.restore(forged, directory), /CLOUD_MANIFEST/);
+
+  await writeFile(path.join(project, ".glossa", "project.json"), "{ not json");
+  await assert.rejects(backup.backup(project), /CLOUD_PROJECT_ID/);
+  await rm(path.join(project, ".glossa"), { recursive: true });
+  const outside = path.join(directory, "outside");
+  await mkdir(outside);
+  await symlink(outside, path.join(project, ".glossa"), "junction");
+  await assert.rejects(backup.backup(project), /CLOUD_PROJECT_ID/);
+  assert.deepEqual(await readdir(outside), []);
 });
 
 test("failed uploads publish no snapshot and corrupt restores leave no destination", async (context) => {

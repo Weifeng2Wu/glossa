@@ -14,6 +14,7 @@ pub mod latex_template;
 pub mod layout_parser;
 pub mod library;
 pub mod pdf_notes;
+pub mod projects;
 pub mod storage;
 pub mod terminal;
 pub mod util;

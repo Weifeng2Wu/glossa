@@ -43,8 +43,10 @@ export const zh: TranslationDictionary = {
     refresh: "加载历史",
     restore: "恢复…",
     restoreHint:
-      "选择存放位置后，会新建目录恢复项目，保留现有文件。显示此前缀下最近 100 份项目快照，较早快照仍保留在存储桶中。",
+      "选择存放位置后，会新建目录恢复项目，保留现有文件。每个项目显示最近 50 份快照，较早快照仍保留在存储桶中。",
     historyHint: "暂无已加载的快照",
+    currentProject: "当前项目",
+    legacySnapshots: "旧版快照",
     progress: {
       save: "正在保存配置…",
       test: "正在测试连接…",
@@ -60,6 +62,7 @@ export const zh: TranslationDictionary = {
       network: "无法连接存储服务或请求超时，请检查网络和端点后重试。",
       busy: "其他备份操作正在执行，请完成后重试。",
       project: "当前项目已切换或不可访问，请重新打开项目后重试。",
+      projectId: "项目的 .glossa/project.json 无法读取或不是普通文件，请修复或删除后重试。",
       path: "部分路径无法安全地跨平台备份，请检查链接文件、系统保留名称或仅大小写不同的重名文件。",
       size: "超过备份限制：单文件 2 GiB、项目合计 20 GiB 或 50,000 个文件。请拆分较大的项目后重试。",
       changed: "备份期间有文件发生变化，请等待编辑或编译结束后重试。",
@@ -392,6 +395,17 @@ export const zh: TranslationDictionary = {
       open: "打开项目",
       openFolder: "打开文件夹…",
       recent: "最近的项目",
+      folder: "项目文件夹 · {name}",
+      newProject: "新建项目…",
+      newProjectTitle: "在 {path} 中新建项目",
+      chooseRoot: "选择项目文件夹…",
+      chooseRootTitle: "选择存放项目的文件夹",
+      errors: {
+        name: "文件夹名称不能包含斜杠或保留字符，也不能以点开头。",
+        exists: "已存在同名文件夹。",
+        root: "项目文件夹不可用，请重新选择。",
+        create: "无法创建项目文件夹，请检查文件夹权限后重试。",
+      },
     },
     palette: {
       placeholderOpen: "搜索文件和文献",

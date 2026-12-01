@@ -44,8 +44,10 @@ export const ko: TranslationDictionary = {
     refresh: "기록 불러오기",
     restore: "복원…",
     restoreHint:
-      "상위 폴더를 선택하면 새 폴더에 복원하며 기존 파일을 유지합니다. 접두사 아래 최근 스냅샷 100개를 표시하며 이전 스냅샷도 버킷에 보관합니다.",
+      "상위 폴더를 선택하면 새 폴더에 복원하며 기존 파일을 유지합니다. 프로젝트마다 최근 스냅샷 50개를 표시하며 이전 스냅샷도 버킷에 보관합니다.",
     historyHint: "불러온 스냅샷이 없습니다",
+    currentProject: "열린 프로젝트",
+    legacySnapshots: "프로젝트 ID 이전",
     progress: {
       save: "설정을 저장하는 중…",
       test: "연결을 확인하는 중…",
@@ -62,6 +64,8 @@ export const ko: TranslationDictionary = {
         "스토리지에 연결할 수 없거나 요청 시간이 초과되었습니다. 네트워크와 엔드포인트를 확인하고 다시 시도해 주세요.",
       busy: "다른 백업 작업이 실행 중입니다. 완료 후 다시 시도해 주세요.",
       project: "열린 프로젝트가 변경되었거나 접근할 수 없습니다. 다시 열고 시도해 주세요.",
+      projectId:
+        "프로젝트의 .glossa/project.json을 읽을 수 없거나 일반 파일이 아닙니다. 수정하거나 삭제한 후 다시 시도해 주세요.",
       path: "안전하게 백업할 수 없는 경로가 있습니다. 링크, 시스템 예약 이름 또는 대소문자만 다른 이름을 확인해 주세요.",
       size: "백업 한도는 파일당 2 GiB, 프로젝트당 20 GiB, 파일 50,000개입니다. 큰 프로젝트를 나눈 후 다시 시도해 주세요.",
       changed: "백업 중 파일이 변경되었습니다. 편집이나 컴파일이 끝난 후 다시 시도해 주세요.",
@@ -410,6 +414,17 @@ export const ko: TranslationDictionary = {
       open: "프로젝트 열기",
       openFolder: "폴더 열기…",
       recent: "최근 프로젝트",
+      folder: "프로젝트 폴더 · {name}",
+      newProject: "새 프로젝트…",
+      newProjectTitle: "{path}에 새 프로젝트 만들기",
+      chooseRoot: "프로젝트 폴더 선택…",
+      chooseRootTitle: "프로젝트를 보관할 폴더를 선택하세요",
+      errors: {
+        name: "슬래시나 예약 문자가 없고 점으로 시작하지 않는 폴더 이름을 사용해 주세요.",
+        exists: "같은 이름의 폴더가 이미 있습니다.",
+        root: "프로젝트 폴더를 사용할 수 없습니다. 다시 선택해 주세요.",
+        create: "프로젝트 폴더를 만들 수 없습니다. 폴더 권한을 확인한 후 다시 시도해 주세요.",
+      },
     },
     palette: {
       placeholderOpen: "파일과 문헌 검색",

@@ -17,6 +17,64 @@ vi.stubGlobal(
   },
 );
 
+it("groups history by project and marks the open project", async () => {
+  const snapshot = (key: string, project: string, projectId: string | null) => ({
+    key,
+    project,
+    projectId,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    device: projectId ? "lab-desktop" : null,
+  });
+  const controller = {
+    available: true,
+    status: {
+      config: { ...DEFAULT_CLOUD_CONFIG, endpoint: "https://example.com", bucket: "test-bucket" },
+      hasCredentials: true,
+      lastBackup: null,
+    },
+    loading: false,
+    operation: null,
+    running: false,
+    error: null,
+    notice: null,
+    history: [
+      snapshot("a", "paper", "other"),
+      snapshot("b", "thesis-v2", "open"),
+      snapshot("c", "thesis", "open"),
+      snapshot("d", "paper", null),
+    ],
+    restoredDirectory: null,
+    projectPath: "/thesis-v2",
+    lastBackup: { ...snapshot("b", "thesis-v2", "open"), fileCount: 1, totalBytes: 1 },
+    backupNow: vi.fn(),
+    save: vi.fn(),
+    testConnection: vi.fn(),
+    refreshHistory: vi.fn(),
+    restore: vi.fn(),
+  } as unknown as CloudBackupController;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(CloudBackupSettings, { controller })));
+    const headings = [...container.querySelectorAll("h4")].map((node) => node.textContent);
+    expect(headings).toEqual(["thesis-v2", "paper", "paper"]);
+    const groups = [...container.querySelectorAll("h4")].map(
+      (node) => node.closest("li")?.textContent ?? "",
+    );
+    expect(groups[0]).toContain("cloudBackup.currentProject");
+    expect(groups[0]).toContain("lab-desktop · thesis");
+    expect(groups[2]).toContain("cloudBackup.legacySnapshots");
+    const restore = [...container.querySelectorAll("button")].filter(
+      (button) => button.textContent === "cloudBackup.restore",
+    );
+    expect(restore).toHaveLength(4);
+    await act(async () => restore[1]?.click());
+    expect(controller.restore).toHaveBeenCalledWith("c");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("keeps saved keys out of the form and clears replacement secrets after saving", async () => {
   const status = {
     config: { ...DEFAULT_CLOUD_CONFIG, endpoint: "https://example.com", bucket: "test-bucket" },

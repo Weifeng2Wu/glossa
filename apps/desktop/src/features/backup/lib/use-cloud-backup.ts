@@ -10,7 +10,13 @@ import {
 } from "./cloud-backup";
 
 type Operation = "save" | "test" | "backup" | "list" | "restore";
-type Args = { projectPath: string | null; busy: boolean; flush: () => Promise<unknown> };
+type Args = {
+  projectPath: string | null;
+  /** Where the restore dialog starts; the user still picks the parent folder. */
+  projectsRoot?: string | null;
+  busy: boolean;
+  flush: () => Promise<unknown>;
+};
 const request = <Result>(value: object) =>
   invoke<Result>("cloud_backup_request", { request: value });
 
@@ -194,8 +200,13 @@ export function useCloudBackup(args: Args) {
       run<{ ok: boolean }>("test", {}, () => setNotice("cloudBackup.connected")),
     refreshHistory: () => run<CloudSnapshot[]>("list", {}, setHistory),
     restore: (key: string) =>
-      run<{ directory: string; fileCount: number }>("restore", { key }, (result) =>
-        setRestoredDirectory(result.directory),
+      run<{ directory: string; fileCount: number }>(
+        "restore",
+        {
+          key,
+          ...(latest.current.projectsRoot ? { defaultDirectory: latest.current.projectsRoot } : {}),
+        },
+        (result) => setRestoredDirectory(result.directory),
       ),
   };
 }

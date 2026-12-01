@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, realpath, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { ObjectStore, sha256, validateCloudConfig } from "./object-store.mjs";
 import { AppDatabase } from "./storage.mjs";
@@ -17,6 +18,12 @@ export const DEFAULT_CLOUD_CONFIG = {
 const MAX_FILE = 2 * 1024 ** 3;
 const MAX_TOTAL = 20 * 1024 ** 3;
 const MAX_FILES = 50_000;
+const SNAPSHOTS_PER_PROJECT = 50;
+const PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const LEGACY_SNAPSHOT =
+  /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)--([A-Za-z0-9_-]+)--[a-f0-9-]{36}\.json$/;
+const PROJECT_SNAPSHOT =
+  /^([a-f0-9-]{36})\/snapshots\/(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)--([A-Za-z0-9_-]+)--([A-Za-z0-9_-]*)--[a-f0-9-]{36}\.json$/;
 const IGNORED = new Set([
   "node_modules",
   "target",
@@ -76,6 +83,94 @@ async function openProjectFile(root, relative) {
     throw new Error("CLOUD_SIZE_LIMIT");
   }
   return handle;
+}
+
+/** Records the stable project ID in `.glossa/project.json`; fails if it already exists. */
+async function writeProjectId(root, id) {
+  await mkdir(path.join(root, ".glossa"), { recursive: true });
+  const handle = await open(path.join(root, ".glossa", "project.json"), "wx");
+  try {
+    await handle.writeFile(`${JSON.stringify({ id }, null, 2)}\n`);
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readProjectId(filename) {
+  const info = await lstat(filename).catch((error) => {
+    if (error.code === "ENOENT") return null;
+    throw new Error("CLOUD_PROJECT_ID");
+  });
+  if (!info) return null;
+  if (!info.isFile() || info.isSymbolicLink() || info.size > 4096)
+    throw new Error("CLOUD_PROJECT_ID");
+  try {
+    const id = JSON.parse(await readFile(filename, "utf8"))?.id;
+    if (typeof id === "string" && PROJECT_ID.test(id)) return id;
+  } catch {}
+  throw new Error("CLOUD_PROJECT_ID");
+}
+
+/**
+ * Returns the project's stable ID from `.glossa/project.json`, which travels with the folder
+ * across renames, moves, copies, clones and restores. Creates it when `create` is set.
+ */
+export async function projectIdentity(root, { create = false } = {}) {
+  const directory = path.join(root, ".glossa");
+  const info = await lstat(directory).catch((error) => {
+    if (error.code === "ENOENT") return null;
+    throw new Error("CLOUD_PROJECT_ID");
+  });
+  if (info && (!info.isDirectory() || info.isSymbolicLink())) throw new Error("CLOUD_PROJECT_ID");
+  const filename = path.join(directory, "project.json");
+  const existing = info ? await readProjectId(filename) : null;
+  if (existing || !create) return existing;
+  const id = randomUUID();
+  try {
+    await writeProjectId(root, id);
+    return id;
+  } catch (error) {
+    if (error.code === "EEXIST") return (await readProjectId(filename)) ?? id;
+    throw new Error("CLOUD_PROJECT_ID");
+  }
+}
+
+function deviceName() {
+  return [...os.hostname()]
+    .filter((character) => character.charCodeAt(0) >= 32 && character !== "\u007f")
+    .join("")
+    .trim()
+    .slice(0, 64);
+}
+
+/** Parses a snapshot key: per-project (`projects/<id>/snapshots/`) or legacy (`snapshots/`). */
+function parseSnapshotKey(prefix, key) {
+  const legacyPrefix = `${prefix}/snapshots/`;
+  const projectsPrefix = `${prefix}/projects/`;
+  let snapshot;
+  if (key.startsWith(legacyPrefix)) {
+    const match = LEGACY_SNAPSHOT.exec(key.slice(legacyPrefix.length));
+    if (match) snapshot = { time: match[1], name: match[2], projectId: null, device: null };
+  } else if (key.startsWith(projectsPrefix)) {
+    const match = PROJECT_SNAPSHOT.exec(key.slice(projectsPrefix.length));
+    if (match && PROJECT_ID.test(match[1]))
+      snapshot = {
+        time: match[2],
+        name: match[3],
+        projectId: match[1],
+        device: Buffer.from(match[4], "base64url").toString("utf8").slice(0, 64),
+      };
+  }
+  if (!snapshot) return null;
+  const createdAt = snapshot.time.replace(/T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, "T$1:$2:$3.$4Z");
+  if (!Number.isFinite(Date.parse(createdAt))) return null;
+  return {
+    key,
+    createdAt,
+    project: Buffer.from(snapshot.name, "base64url").toString("utf8").slice(0, 500),
+    projectId: snapshot.projectId,
+    device: snapshot.device,
+  };
 }
 
 export async function scanProject(directory) {
@@ -140,7 +235,12 @@ export async function scanProject(directory) {
 
 export function validateManifest(value) {
   if (
-    value?.version !== 1 ||
+    ![1, 2].includes(value?.version) ||
+    (value.version === 2 &&
+      (typeof value.projectId !== "string" ||
+        !PROJECT_ID.test(value.projectId) ||
+        typeof value.device !== "string" ||
+        value.device.length > 64)) ||
     !Array.isArray(value.files) ||
     value.files.length > MAX_FILES ||
     typeof value.project !== "string" ||
@@ -262,7 +362,8 @@ export class CloudBackup {
   async backup(projectPath) {
     const store = this.store();
     const scan = await scanProject(projectPath);
-    const fingerprint = sha256(JSON.stringify(scan.files));
+    const projectId = await projectIdentity(scan.root, { create: true });
+    const fingerprint = sha256(JSON.stringify([projectId, scan.files]));
     const recordKey = `project:${targetFor(store.config)}:${sha256(projectPath)}`;
     const previous = this.read(recordKey);
     if (previous?.fingerprint === fingerprint && (await store.has(previous.key)))
@@ -296,13 +397,16 @@ export class CloudBackup {
     }
     const createdAt = new Date().toISOString();
     const manifest = {
-      version: 1,
+      version: 2,
       project: path.basename(scan.root),
+      projectId,
+      device: deviceName(),
       createdAt,
       files: scan.files,
     };
-    const slug = Buffer.from(manifest.project).toString("base64url");
-    const key = `${store.config.prefix}/snapshots/${createdAt.replace(/[:.]/g, "-")}--${slug}--${randomUUID()}.json`;
+    const name = Buffer.from(manifest.project).toString("base64url");
+    const device = Buffer.from(manifest.device).toString("base64url");
+    const key = `${store.config.prefix}/projects/${projectId}/snapshots/${createdAt.replace(/[:.]/g, "-")}--${name}--${device}--${randomUUID()}.json`;
     const encoded = Buffer.from(JSON.stringify(manifest));
     if (encoded.length > 16 * 1024 * 1024) throw new Error("CLOUD_SIZE_LIMIT");
     await store.put(key, encoded);
@@ -311,6 +415,8 @@ export class CloudBackup {
       fingerprint,
       createdAt,
       project: manifest.project,
+      projectId,
+      device: manifest.device,
       fileCount: scan.files.length,
       totalBytes: scan.totalBytes,
       uploadedFiles,
@@ -321,42 +427,34 @@ export class CloudBackup {
     this.write(recordKey, result);
     return result;
   }
+  /** Newest first, at most SNAPSHOTS_PER_PROJECT per project so one busy project cannot hide the rest. */
   async list() {
     const store = this.store();
-    const prefix = `${store.config.prefix}/snapshots/`;
-    const keys = await store.list(prefix);
+    const { prefix } = store.config;
+    const keys = await Promise.all([
+      store.list(`${prefix}/projects/`),
+      store.list(`${prefix}/snapshots/`),
+    ]);
+    const counts = new Map();
     return keys
-      .sort()
-      .reverse()
-      .flatMap((key) => {
-        if (!key.startsWith(prefix)) return [];
-        const match =
-          /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)--([A-Za-z0-9_-]+)--[a-f0-9-]{36}\.json$/.exec(
-            key.slice(prefix.length),
-          );
-        if (!match) return [];
-        const createdAt = match[1].replace(/T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, "T$1:$2:$3.$4Z");
-        if (!Number.isFinite(Date.parse(createdAt))) return [];
-        return [
-          {
-            key,
-            createdAt,
-            project: Buffer.from(match[2], "base64url").toString("utf8").slice(0, 500),
-          },
-        ];
-      })
-      .slice(0, 100);
+      .flat()
+      .flatMap((key) => parseSnapshotKey(prefix, key) ?? [])
+      .sort((left, right) =>
+        left.createdAt === right.createdAt
+          ? right.key.localeCompare(left.key)
+          : right.createdAt.localeCompare(left.createdAt),
+      )
+      .filter((snapshot) => {
+        const group = snapshot.projectId ?? `legacy:${snapshot.project}`;
+        const count = (counts.get(group) ?? 0) + 1;
+        counts.set(group, count);
+        return count <= SNAPSHOTS_PER_PROJECT;
+      });
   }
   async restore(key, parent) {
     const store = this.store();
-    const prefix = `${store.config.prefix}/snapshots/`;
-    if (
-      typeof key !== "string" ||
-      !key.startsWith(prefix) ||
-      key.slice(prefix.length).includes("/") ||
-      !key.endsWith(".json")
-    )
-      throw new Error("CLOUD_MANIFEST");
+    const snapshot = typeof key === "string" ? parseSnapshotKey(store.config.prefix, key) : null;
+    if (!snapshot) throw new Error("CLOUD_MANIFEST");
     let manifest;
     try {
       manifest = validateManifest(JSON.parse(await store.get(key)));
@@ -364,6 +462,7 @@ export class CloudBackup {
       if (String(error.message).startsWith("CLOUD_")) throw error;
       throw new Error("CLOUD_MANIFEST");
     }
+    if ((manifest.projectId ?? null) !== snapshot.projectId) throw new Error("CLOUD_MANIFEST");
     const directory = await realpath(parent);
     const identifier = randomUUID();
     const staging = path.join(directory, `.glossa-restore-${identifier}`);
@@ -394,6 +493,8 @@ export class CloudBackup {
           await handle.close();
         }
       }
+      // Restored folders keep the project's identity, so later backups continue its history.
+      if (snapshot.projectId) await writeProjectId(staging, snapshot.projectId);
       await rename(staging, destination);
       return { directory: destination, fileCount: manifest.files.length };
     } catch (error) {

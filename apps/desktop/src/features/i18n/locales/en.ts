@@ -42,8 +42,10 @@ export const en = {
     refresh: "Load history",
     restore: "Restore…",
     restoreHint:
-      "Choose a parent folder; a new folder is created for the restored project. Existing files are kept. The latest 100 snapshots across this prefix are shown; older snapshots stay in your bucket.",
+      "Choose a parent folder; a new folder is created for the restored project. Existing files are kept. The latest 50 snapshots of each project are shown; older snapshots stay in your bucket.",
     historyHint: "No snapshots loaded",
+    currentProject: "Open project",
+    legacySnapshots: "Before project IDs",
     progress: {
       save: "Saving configuration…",
       test: "Testing connection…",
@@ -60,6 +62,8 @@ export const en = {
         "Could not reach storage or the request timed out. Check your connection and endpoint, then try again.",
       busy: "Another backup operation is running. Try again when it finishes.",
       project: "The open project changed or is unavailable. Reopen it and try again.",
+      projectId:
+        "The project's .glossa/project.json is unreadable or not a regular file. Fix or delete it, then try again.",
       path: "A file path cannot be backed up safely across platforms. Check for linked files, reserved names or names differing only in case.",
       size: "Backup limit exceeded: 2 GiB per file, 20 GiB per project, or 50,000 files. Split large projects before retrying.",
       changed:
@@ -411,6 +415,17 @@ export const en = {
       open: "Open a project",
       openFolder: "Open folder…",
       recent: "Recent projects",
+      folder: "Projects folder · {name}",
+      newProject: "New project…",
+      newProjectTitle: "New project in {path}",
+      chooseRoot: "Choose projects folder…",
+      chooseRootTitle: "Choose the folder that holds your projects",
+      errors: {
+        name: "Use a folder name without slashes, reserved characters or a leading dot.",
+        exists: "A folder with this name already exists.",
+        root: "The projects folder is unavailable. Choose it again.",
+        create: "Could not create the project folder. Check folder access and try again.",
+      },
     },
     palette: {
       placeholderOpen: "Search files and papers",

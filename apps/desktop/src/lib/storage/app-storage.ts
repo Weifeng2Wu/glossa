@@ -5,6 +5,7 @@ const keys = new Set([
   "editor-settings",
   "latex-settings",
   "recent-projects",
+  "glossa-projects-root-v1",
   "sidebarWidth",
   "rightPanelWidth",
   "terminalHeight",

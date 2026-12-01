@@ -12,6 +12,8 @@ const result = {
   key: "snapshot",
   createdAt: "2026-11-15T12:00:00Z",
   project: "project",
+  projectId: "11111111-1111-4111-8111-111111111111",
+  device: "laptop",
   fileCount: 1,
   totalBytes: 10,
   uploadedFiles: 1,
@@ -61,6 +63,26 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   vi.useRealTimers();
+});
+
+it("starts the restore dialog in the projects folder when one is set", async () => {
+  const restores = () =>
+    vi
+      .mocked(invoke)
+      .mock.calls.map(([, options]) => (options as { request: { type: string } }).request)
+      .filter((request) => request.type === "restore");
+  await render();
+  await act(async () => {
+    await controller.restore("snapshot-a");
+  });
+  await render({ projectsRoot: "/research" });
+  await act(async () => {
+    await controller.restore("snapshot-b");
+  });
+  expect(restores()).toEqual([
+    { type: "restore", key: "snapshot-a" },
+    { type: "restore", key: "snapshot-b", defaultDirectory: "/research" },
+  ]);
 });
 
 describe("cloud backup scheduling", () => {

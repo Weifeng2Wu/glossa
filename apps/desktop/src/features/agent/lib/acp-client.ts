@@ -57,6 +57,46 @@ export function authenticationMethods(value: unknown): AcpAuthMethod[] {
     ];
   });
 }
+export type AcpModelState = {
+  options: { id: string; name: string }[];
+  current: string;
+  /** Set when the Agent exposes models as a session config option rather than `models`. */
+  configId?: string;
+};
+
+function configModelOptions(value: unknown): AcpModelState["options"] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const option = asRecord(entry);
+    // Grouped select options nest their choices one level down.
+    if (Array.isArray(option.options)) return configModelOptions(option.options);
+    return typeof option.value === "string" && option.value
+      ? [{ id: option.value, name: typeof option.name === "string" ? option.name : option.value }]
+      : [];
+  });
+}
+
+/** Reads the model choice from a `session/new` or `session/set_config_option` result. */
+export function sessionModels(value: unknown): AcpModelState | null {
+  const result = asRecord(value);
+  const configs = Array.isArray(result.configOptions) ? result.configOptions.map(asRecord) : [];
+  const config = configs.find((entry) => entry.category === "model" && entry.type === "select");
+  if (config && typeof config.id === "string" && typeof config.currentValue === "string") {
+    const options = configModelOptions(config.options);
+    if (options.length) return { options, current: config.currentValue, configId: config.id };
+  }
+  const models = asRecord(result.models);
+  if (typeof models.currentModelId !== "string" || !Array.isArray(models.availableModels))
+    return null;
+  const options = models.availableModels.flatMap((entry) => {
+    const model = asRecord(entry);
+    return typeof model.modelId === "string" && model.modelId
+      ? [{ id: model.modelId, name: typeof model.name === "string" ? model.name : model.modelId }]
+      : [];
+  });
+  return options.length ? { options, current: models.currentModelId } : null;
+}
+
 export type AcpPermission = {
   id: RpcId;
   title: string;
@@ -70,6 +110,7 @@ export type AcpEvent =
   // `key` names the dictionary entry when the text comes from Glossa, not from the Agent.
   | { type: "activity"; text: string; key?: string }
   | { type: "permission"; permission: AcpPermission }
+  | { type: "models"; models: AcpModelState }
   | { type: "exit" };
 type Envelope = { runtimeId: string; message?: unknown; exit?: boolean };
 type Pending = {
@@ -146,6 +187,7 @@ export class AcpClient {
   }
   sessionId: string | null = null;
   supportsImages = false;
+  models: AcpModelState | null = null;
 
   constructor(
     private onEvent: (event: AcpEvent) => void,
@@ -195,6 +237,7 @@ export class AcpClient {
       if (typeof session.sessionId !== "string")
         throw new LocalizedError("agent.external.invalidSession");
       this.sessionId = session.sessionId;
+      this.models = sessionModels(session);
       if (this.permissionMode() === "restricted") {
         const modes = asRecord(session.modes);
         const available = Array.isArray(modes.availableModes) ? modes.availableModes : [];
@@ -303,7 +346,13 @@ export class AcpClient {
         this.onEvent({ type: "text", text: content.text });
       else if (update.sessionUpdate === "agent_message_chunk" && content.type === "image")
         this.queueImage(content);
-      else if (
+      else if (update.sessionUpdate === "config_option_update") {
+        const models = sessionModels(update);
+        if (models) {
+          this.models = models;
+          this.onEvent({ type: "models", models });
+        }
+      } else if (
         update.sessionUpdate === "tool_call" ||
         update.sessionUpdate === "tool_call_update"
       ) {
@@ -435,6 +484,24 @@ export class AcpClient {
     }
   }
 
+  async setModel(modelId: string): Promise<AcpModelState> {
+    const sessionId = this.sessionId;
+    const models = this.models;
+    if (!sessionId) throw new LocalizedError("agent.external.notConnected");
+    if (!models?.options.some((option) => option.id === modelId))
+      throw new LocalizedError("agent.external.modelUnsupported");
+    const result = models.configId
+      ? await this.request("session/set_config_option", {
+          sessionId,
+          configId: models.configId,
+          value: modelId,
+        })
+      : await this.request("session/set_model", { sessionId, modelId });
+    if (this.sessionId !== sessionId) throw new LocalizedError("agent.external.disconnected");
+    this.models = sessionModels(result) ?? { ...models, current: modelId };
+    return this.models;
+  }
+
   async cancel() {
     for (const id of this.permissions.keys()) await this.respondPermission(id, null);
     await this.write({
@@ -453,6 +520,7 @@ export class AcpClient {
     const runtimeId = this.runtimeId;
     this.runtimeId = null;
     this.sessionId = null;
+    this.models = null;
     this.unlisten?.();
     this.unlisten = null;
     this.permissions.clear();

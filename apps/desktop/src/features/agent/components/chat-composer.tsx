@@ -9,7 +9,7 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import Image from "next/image";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { errorMessage, useI18n } from "@/features/i18n";
 import { matchesShortcut, shortcutLabel, useKeyboardShortcuts } from "@/features/settings";
@@ -43,6 +43,7 @@ export function ChatComposer({
   selections = [],
   onRemoveSelection,
   onRevealSelection,
+  accessory,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -64,6 +65,8 @@ export function ChatComposer({
   selections?: SelectionAttachment[];
   onRemoveSelection?: (id: string) => void;
   onRevealSelection?: (selection: SelectionAttachment) => void;
+  /** Extra controls shown beside the attachment button, such as a model picker. */
+  accessory?: ReactNode;
 }) {
   const { t } = useI18n();
   const { bindings } = useKeyboardShortcuts();
@@ -424,17 +427,20 @@ export function ChatComposer({
               event.target.value = "";
             }}
           />
-          <Tooltip label={addLabel} side="top">
-            <button
-              type="button"
-              className="toolbar-icon-button bg-surface text-muted hover:text-foreground"
-              aria-label={addLabel}
-              disabled={working || reading || images.length >= MAX_CHAT_IMAGES}
-              onClick={() => upload.current?.click()}
-            >
-              <PlusIcon size={18} aria-hidden="true" />
-            </button>
-          </Tooltip>
+          <div className="flex min-w-0 items-center gap-2">
+            <Tooltip label={addLabel} side="top">
+              <button
+                type="button"
+                className="toolbar-icon-button bg-surface text-muted hover:text-foreground"
+                aria-label={addLabel}
+                disabled={working || reading || images.length >= MAX_CHAT_IMAGES}
+                onClick={() => upload.current?.click()}
+              >
+                <PlusIcon size={18} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            {accessory}
+          </div>
           <div className="flex items-center gap-2">
             {!working && sendKeys && (
               <span aria-hidden="true" className="text-[11px] text-muted-foreground">

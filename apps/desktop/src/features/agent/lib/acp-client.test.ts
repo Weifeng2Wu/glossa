@@ -6,6 +6,7 @@ import {
   authenticationMethods,
   automaticPermission,
   rpcErrorMessage,
+  sessionModels,
   sharedPrompt,
 } from "./acp-client";
 import { EXTERNAL_AGENTS, isAgentSelection, parseLaunch } from "./external-agent-catalog";
@@ -578,5 +579,122 @@ describe("ACP transport isolation", () => {
     expect(
       transport.invoke.mock.calls.filter(([name]) => name === "external_agent_stop"),
     ).toHaveLength(1);
+  });
+});
+
+const modelConfig = (currentValue: string) => ({
+  id: "model",
+  name: "Model",
+  category: "model",
+  type: "select",
+  currentValue,
+  options: [
+    { value: "sonnet", name: "Sonnet" },
+    { group: "more", name: "More", options: [{ value: "opus", name: "Opus" }] },
+  ],
+});
+
+function mockSession(extras: Record<string, unknown>) {
+  const fallback = transport.invoke.getMockImplementation();
+  transport.invoke.mockImplementation(
+    async (name: string, args?: { message?: Record<string, unknown> }) => {
+      const message = args?.message;
+      const reply = (result: Record<string, unknown>) =>
+        queueMicrotask(() => emit({ jsonrpc: "2.0", id: message?.id, result }));
+      if (name === "external_agent_send" && message?.method === "session/new")
+        reply({ sessionId: "session", ...extras });
+      else if (name === "external_agent_send" && message?.method === "session/set_config_option") {
+        const params = message.params as { value: string };
+        reply({ configOptions: [modelConfig(params.value)] });
+      } else return fallback?.(name, args);
+    },
+  );
+}
+
+function sentMethod(method: string) {
+  return transport.invoke.mock.calls.find(
+    ([name, args]) => name === "external_agent_send" && args.message.method === method,
+  )?.[1].message.params;
+}
+
+describe("ACP model selection", () => {
+  it("reads models from config options, including grouped choices, before legacy models", () => {
+    expect(
+      sessionModels({
+        configOptions: [{ id: "mode", category: "mode", type: "select" }, modelConfig("opus")],
+        models: { currentModelId: "legacy", availableModels: [{ modelId: "legacy" }] },
+      }),
+    ).toEqual({
+      configId: "model",
+      current: "opus",
+      options: [
+        { id: "sonnet", name: "Sonnet" },
+        { id: "opus", name: "Opus" },
+      ],
+    });
+    expect(
+      sessionModels({
+        models: {
+          currentModelId: "default",
+          availableModels: [{ modelId: "default", name: "Default" }, { modelId: "fast" }, {}],
+        },
+      }),
+    ).toEqual({
+      current: "default",
+      options: [
+        { id: "default", name: "Default" },
+        { id: "fast", name: "fast" },
+      ],
+    });
+    expect(sessionModels({ sessionId: "session" })).toBeNull();
+    expect(sessionModels({ models: { currentModelId: "x", availableModels: [] } })).toBeNull();
+  });
+  it("switches models through session/set_config_option when the Agent offers it", async () => {
+    mockSession({ configOptions: [modelConfig("sonnet")] });
+    const client = new AcpClient(vi.fn(), () => "ask");
+    await client.connect("claude", "/project");
+    expect(client.models?.current).toBe("sonnet");
+    await expect(client.setModel("opus")).resolves.toMatchObject({ current: "opus" });
+    expect(sentMethod("session/set_config_option")).toEqual({
+      sessionId: "session",
+      configId: "model",
+      value: "opus",
+    });
+    expect(sentMethod("session/set_model")).toBeUndefined();
+    await client.disconnect();
+    expect(client.models).toBeNull();
+  });
+  it("falls back to session/set_model and rejects models the Agent did not offer", async () => {
+    mockSession({
+      models: { currentModelId: "a", availableModels: [{ modelId: "a" }, { modelId: "b" }] },
+    });
+    const client = new AcpClient(vi.fn(), () => "ask");
+    await client.connect("codex", "/project");
+    await expect(client.setModel("missing")).rejects.toThrow(
+      englishMessage("agent.external.modelUnsupported"),
+    );
+    expect(sentMethod("session/set_model")).toBeUndefined();
+    await expect(client.setModel("b")).resolves.toMatchObject({ current: "b" });
+    expect(sentMethod("session/set_model")).toEqual({ sessionId: "session", modelId: "b" });
+    await client.disconnect();
+  });
+  it("reports model changes the Agent announces itself", async () => {
+    mockSession({ configOptions: [modelConfig("sonnet")] });
+    const onEvent = vi.fn();
+    const client = new AcpClient(onEvent, () => "ask");
+    await client.connect("claude", "/project");
+    emit({
+      method: "session/update",
+      params: {
+        sessionId: "session",
+        update: { sessionUpdate: "config_option_update", configOptions: [modelConfig("opus")] },
+      },
+    });
+    expect(onEvent).toHaveBeenCalledWith({
+      type: "models",
+      models: expect.objectContaining({ current: "opus" }),
+    });
+    expect(client.models?.current).toBe("opus");
+    await client.disconnect();
   });
 });

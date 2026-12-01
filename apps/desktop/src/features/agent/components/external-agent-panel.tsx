@@ -329,6 +329,27 @@ export function ExternalAgentPanel({
         papers={papers}
         skills={sharedSkills.length ? sharedSkills : skills}
         directory={directory}
+        accessory={
+          agent.connected && agent.models ? (
+            <select
+              aria-label={t("agent.external.model")}
+              title={t("agent.external.model")}
+              className="settings-control h-8 max-w-[11rem] truncate px-2 py-0 text-xs"
+              value={agent.models.current}
+              disabled={agent.working || agent.changingModel}
+              onChange={(event) => void agent.selectModel(event.target.value)}
+            >
+              {!agent.models.options.some((option) => option.id === agent.models?.current) && (
+                <option value={agent.models.current}>{agent.models.current}</option>
+              )}
+              {agent.models.options.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </select>
+          ) : null
+        }
       />
     </section>
   );

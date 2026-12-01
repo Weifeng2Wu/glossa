@@ -1602,6 +1602,8 @@ export const en = {
       authCancelled: "Sign-in was cancelled.",
       authInvalid: "The Agent offered a sign-in method Glossa cannot use.",
       imagesUnsupported: "This Agent cannot accept image attachments.",
+      model: "Model",
+      modelUnsupported: "This Agent does not offer that model.",
       approvalRestricted: "Restricted mode does not allow approving tools.",
       approvalUnsupported: "Only one-time approvals are supported.",
       authStillRequired:

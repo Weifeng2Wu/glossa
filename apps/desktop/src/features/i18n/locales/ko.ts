@@ -1597,6 +1597,8 @@ export const ko: TranslationDictionary = {
       authCancelled: "로그인이 취소되었습니다.",
       authInvalid: "Agent가 제공한 로그인 방법을 Glossa에서 사용할 수 없습니다.",
       imagesUnsupported: "이 Agent는 이미지 첨부를 지원하지 않습니다.",
+      model: "모델",
+      modelUnsupported: "이 Agent는 해당 모델을 제공하지 않습니다.",
       approvalRestricted: "제한 모드에서는 도구를 승인할 수 없습니다.",
       approvalUnsupported: "일회성 승인만 지원합니다.",
       authStillRequired:

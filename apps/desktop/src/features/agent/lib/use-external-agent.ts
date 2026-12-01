@@ -6,8 +6,15 @@ import { errorMessage, useI18n } from "@/features/i18n";
 import type { SelectionAttachment } from "@/types/editor-selection";
 import type { Paper } from "@/types/papers";
 import type { AcademicConfig } from "./academic-client";
-import { type AcpAuthMethod, AcpClient, type AcpPermission, sharedPrompt } from "./acp-client";
+import {
+  type AcpAuthMethod,
+  AcpClient,
+  type AcpModelState,
+  type AcpPermission,
+  sharedPrompt,
+} from "./acp-client";
 import { hasAcpConsent, rememberAcpConsent } from "./acp-consent";
+import { preferredAcpModel, rememberAcpModel } from "./acp-model-preference";
 import type { ChatImage } from "./chat-input";
 import { prepareChatVision } from "./chat-vision";
 import {
@@ -68,6 +75,8 @@ export function useExternalAgent({
   const [error, setError] = useState<string | null>(null);
   const [replaceRequired, setReplaceRequired] = useState(false);
   const [activity, setActivity] = useState("");
+  const [models, setModels] = useState<AcpModelState | null>(null);
+  const [changingModel, setChangingModel] = useState(false);
   const [history, setHistory] = useState<ExternalChatRecord[]>([]);
   const historyKey = directory ? chatHistoryKey(directory, selection.selected) : null;
   const [historyReady, setHistoryReady] = useState<string | null>(null);
@@ -117,6 +126,7 @@ export function useExternalAgent({
     setError(null);
     setReplaceRequired(false);
     setActivity("");
+    setModels(null);
     conversationId.current = null;
     setCurrentConversationId(null);
     restoredContext.current = [];
@@ -379,12 +389,14 @@ export function useExternalAgent({
             setPermissions((current) => [...current, event.permission]);
           else if (event.type === "activity")
             setActivity(event.key ? translateRef.current(event.key) : event.text);
+          else if (event.type === "models") setModels(event.models);
           else {
             clientRef.current = null;
             cleanupRef.current = client.disconnect().catch(() => {});
             setConnected(false);
             setWorking(false);
             setPermissions([]);
+            setModels(null);
             setError(translateRef.current("agent.external.processExited"));
             busy.current = false;
             assistantId.current = null;
@@ -408,6 +420,14 @@ export function useExternalAgent({
       try {
         if (replaceExisting) await client.connect(selection.selected, directory, launch, true);
         else await client.connect(selection.selected, directory, launch);
+        const preferred = preferredAcpModel(selection.selected);
+        if (
+          preferred &&
+          client.models?.current !== preferred &&
+          client.models?.options.some((option) => option.id === preferred)
+        )
+          // A model the Agent no longer accepts leaves its default in place.
+          await client.setModel(preferred).catch(() => {});
         if (
           version !== generation.current ||
           scopeRef.current !== scope ||
@@ -416,6 +436,7 @@ export function useExternalAgent({
           return;
         setConnected(true);
         setActivity("");
+        setModels(client.models);
         return client;
       } catch (caught) {
         if (clientRef.current === client && version === generation.current) {
@@ -549,6 +570,26 @@ export function useExternalAgent({
     }
   }
 
+  async function selectModel(modelId: string) {
+    const client = clientRef.current;
+    if (!client?.sessionId || busy.current || selection.selected === "builtin") return;
+    const agentId = selection.selected;
+    busy.current = true;
+    setChangingModel(true);
+    setError(null);
+    try {
+      const next = await client.setModel(modelId);
+      if (clientRef.current !== client) return;
+      setModels(next);
+      rememberAcpModel(agentId, modelId);
+    } catch (caught) {
+      if (clientRef.current === client) setError(errorMessage(caught, translateRef.current));
+    } finally {
+      if (clientRef.current === client) busy.current = false;
+      setChangingModel(false);
+    }
+  }
+
   async function stop() {
     visionAbort.current?.abort();
     try {
@@ -570,6 +611,7 @@ export function useExternalAgent({
     setWorking(false);
     setPermissions([]);
     setActivity("");
+    setModels(null);
     try {
       await client?.disconnect();
     } catch (caught) {
@@ -588,6 +630,9 @@ export function useExternalAgent({
     replaceRequired,
     error,
     activity,
+    models,
+    changingModel,
+    selectModel,
     history,
     currentConversationId,
     newConversation,

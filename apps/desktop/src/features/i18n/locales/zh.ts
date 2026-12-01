@@ -1541,6 +1541,8 @@ export const zh: TranslationDictionary = {
       authCancelled: "登录已取消。",
       authInvalid: "Agent 提供的登录方式 Glossa 无法使用。",
       imagesUnsupported: "这个 Agent 不支持图片附件。",
+      model: "模型",
+      modelUnsupported: "这个 Agent 不提供该模型。",
       approvalRestricted: "受限模式下不能批准工具。",
       approvalUnsupported: "只支持单次批准。",
       authStillRequired: "登录已完成，但适配器仍然要求登录。请检查适配器使用的账号和登录配置。",

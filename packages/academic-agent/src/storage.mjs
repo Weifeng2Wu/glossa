@@ -29,6 +29,7 @@ const KEYS = new Set([
   "terminalHeight",
   "glossa-agent-selection-v1",
   "glossa-acp-consent-v1",
+  "glossa-acp-model-v1",
   "glossa-layout-parser-v1",
   "glossa-translation-v1",
   "glossa-translation-profiles-v1",

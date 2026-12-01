@@ -103,6 +103,8 @@ describe("renderManuscript", () => {
     expect(title).toBe("Draft");
     expect(missing).toEqual(["nobody"]);
     expect(html).toContain("<h1>Draft</h1>");
+    // Margin boxes keep the print dialog's own header and footer out of the PDF.
+    expect(html).toMatch(/@page \{[^}]*@top-center \{ content: ""; \}/);
     expect(html).toContain("Transformers (Vaswani et al., 2017, p. 3) changed NLP");
     expect(html).toContain("(see Goodfellow, 2016; Vaswani et al., 2017)");
     expect(html).toContain("Unknown [nobody?]");

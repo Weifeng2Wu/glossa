@@ -509,7 +509,17 @@ describe("external Agent lifecycle", () => {
       modified: "2026-10-16",
       messages: [{ id: "old", role: "user", content: "Old project text" }],
     };
-    vi.stubGlobal("localStorage", { getItem: () => JSON.stringify([record]), setItem: vi.fn() });
+    const newer = {
+      id: "newer",
+      title: "Newer",
+      modified: "2026-10-17",
+      messages: [{ id: "newer-user", role: "user", content: "Newer question" }],
+    };
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) =>
+        key.includes("/new-project") ? "[]" : JSON.stringify([newer, record]),
+      setItem: vi.fn(),
+    });
     render();
     await settle();
     let finishStop: () => void = () => {};
@@ -535,7 +545,16 @@ describe("external Agent lifecycle", () => {
       modified: "2026-10-16",
       messages: [{ id: "old", role: "user", content: "Previous question" }],
     };
-    vi.stubGlobal("localStorage", { getItem: () => JSON.stringify([record]), setItem: vi.fn() });
+    const newer = {
+      id: "newer",
+      title: "Newer",
+      modified: "2026-10-17T00:00:00Z",
+      messages: [{ id: "newer-user", role: "user", content: "Newer question" }],
+    };
+    vi.stubGlobal("localStorage", {
+      getItem: () => JSON.stringify([newer, record]),
+      setItem: vi.fn(),
+    });
     render();
     await settle();
     let finishStop: () => void = () => {};
@@ -611,7 +630,16 @@ describe("external Agent lifecycle", () => {
       modified: "2026-10-16T00:00:00Z",
       messages: [{ id: "saved-user", role: "user", content: "Saved question" }],
     };
-    vi.stubGlobal("localStorage", { getItem: () => JSON.stringify([record]), setItem: vi.fn() });
+    const newer = {
+      id: "newer",
+      title: "Newer",
+      modified: "2026-10-17T00:00:00Z",
+      messages: [{ id: "newer-user", role: "user", content: "Newer question" }],
+    };
+    vi.stubGlobal("localStorage", {
+      getItem: () => JSON.stringify([newer, record]),
+      setItem: vi.fn(),
+    });
     render();
     await settle();
     transport.connect.mockRejectedValueOnce(new Error("Connection unavailable"));
@@ -624,6 +652,33 @@ describe("external Agent lifecycle", () => {
     expect(render().connected).toBe(true);
     expect(render().messages).toEqual(record.messages);
     expect(await render().restoreHistory("missing-record")).toBe(false);
+  });
+
+  it("continues the most recent conversation on start, and a new one stays empty", async () => {
+    const latest = {
+      id: "latest",
+      title: "Latest",
+      modified: "2026-10-17T00:00:00Z",
+      messages: [
+        { id: "latest-user", role: "user", content: "Summarise the paper" },
+        { id: "latest-assistant", role: "assistant", content: "It proposes a baseline" },
+      ],
+    };
+    vi.stubGlobal("localStorage", { getItem: () => JSON.stringify([latest]), setItem: vi.fn() });
+    vi.mocked(invoke).mockResolvedValue({ skills: [] });
+    render();
+    await settle();
+    expect(render().messages).toEqual(latest.messages);
+    expect(render().currentConversationId).toBe("latest");
+    expect(await render().send("And its limits?")).toBe(true);
+    expect(transport.prompt).toHaveBeenLastCalledWith(
+      expect.stringContaining("Summarise the paper"),
+      [],
+    );
+    await settle();
+    expect(await render().newConversation()).toBe(true);
+    await settle();
+    expect(render().messages).toEqual([]);
   });
 
   it("clears a sent draft immediately and preserves the next draft after the reply", async () => {

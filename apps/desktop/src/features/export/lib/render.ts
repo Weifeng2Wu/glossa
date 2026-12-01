@@ -111,7 +111,9 @@ th, td { border: 1px solid #ccc; padding: 0.3em 0.6em; }
 .references.hanging .csl-entry { padding-left: 2em; text-indent: -2em; }
 .csl-left-margin { float: left; min-width: 2.5em; }
 .csl-right-inline { margin-left: 2.5em; }
-@page { margin: 2.2cm; }
+/* Defining the page margin boxes, even empty, stops Chromium (WebView2) printing its own
+   header and footer (date, title, URL, page number) into the margins. */
+@page { margin: 2.2cm; @top-center { content: ""; } @bottom-center { content: ""; } }
 @media print { main { padding: 0; max-width: none; } a { color: inherit; text-decoration: none; } }
 `;
 

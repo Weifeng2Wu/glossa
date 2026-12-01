@@ -790,6 +790,16 @@ fn event_kind_to_string(kind: &EventKind) -> &'static str {
     }
 }
 
+/// The change to report for one path of a watcher event.
+fn change_kind(kind: &EventKind, path: &Path) -> &'static str {
+    match event_kind_to_string(kind) {
+        // Replacing a file by renaming another over it (an atomic save) is reported on
+        // Windows as removing the target first. The file is still there: it changed.
+        "remove" if path.exists() => "modify",
+        kind => kind,
+    }
+}
+
 #[tauri::command]
 pub fn watch_directory(
     app: AppHandle,
@@ -860,7 +870,7 @@ pub fn watch_directory(
 
                     let change_event = FileChangeEvent {
                         path: relative_path,
-                        kind: event_kind_to_string(&event.kind).to_string(),
+                        kind: change_kind(&event.kind, event_path).to_string(),
                     };
 
                     app_handle.emit("file-changed", change_event).ok();
@@ -1071,6 +1081,18 @@ mod tests {
             event_kind_to_string(&EventKind::Remove(RemoveKind::Any)),
             "remove"
         );
+    }
+
+    #[test]
+    fn removal_of_a_file_that_still_exists_is_reported_as_a_change() {
+        let project = TempDir::new().unwrap();
+        let replaced = project.path().join("notes.md");
+        fs::write(&replaced, "accepted").unwrap();
+        let removed = EventKind::Remove(RemoveKind::Any);
+        assert_eq!(change_kind(&removed, &replaced), "modify");
+        assert_eq!(change_kind(&removed, &project.path().join("gone.md")), "remove");
+        let renamed_away = EventKind::Modify(ModifyKind::Name(RenameMode::From));
+        assert_eq!(change_kind(&renamed_away, &project.path().join("gone.md")), "remove");
     }
 
     #[test]

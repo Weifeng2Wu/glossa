@@ -137,6 +137,7 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/features/i18n";
 import { STATUS_DOT } from "@/features/library";
 import { shortcutLabel } from "@/features/settings";
+import { storedFolderState, storeFolderState } from "@/features/workspace/lib/folder-state";
 import { nestPdfNotes } from "@/features/workspace/lib/pdf-notes-tree";
 import {
   hasBuildArtifacts,
@@ -655,11 +656,6 @@ function buildNodeMap(nodes: FileNode[]): Map<string, FileNode> {
   return map;
 }
 
-// Folder open/closed state per project. FileTree unmounts whenever the sidebar
-// switches panels, so the state is kept here and restored on remount.
-type OpenMap = Record<string, boolean>;
-const openStateByProject = new Map<string, OpenMap>();
-
 // --- Inner component ---
 
 const FileTreeScrollContainer = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
@@ -726,12 +722,15 @@ function FileTreeInner({
   );
   const nodeMap = useMemo(() => buildNodeMap(files), [files]);
 
-  const openStateKey = projectPath ?? "";
-  const initialOpenState = useMemo(() => openStateByProject.get(openStateKey), [openStateKey]);
+  // Folder open/closed state is kept per project, across panel switches and restarts.
+  const initialOpenState = useMemo(
+    () => (projectPath ? storedFolderState(projectPath) : undefined),
+    [projectPath],
+  );
   const handleToggle = useCallback(() => {
     const tree = treeRef.current;
-    if (tree) openStateByProject.set(openStateKey, { ...tree.openState });
-  }, [openStateKey]);
+    if (tree && projectPath) storeFolderState(projectPath, { ...tree.openState });
+  }, [projectPath]);
 
   // Build artifacts start folded; once toggled, the remembered state wins.
   const treeMounted = containerSize.width > 0 && containerSize.height > 0;

@@ -5,7 +5,7 @@ import { DiffEditor, type DiffOnMount, type Monaco } from "@monaco-editor/react"
 import type { editor } from "monaco-editor";
 import { memo, useCallback, useEffect, useRef } from "react";
 import { type EditorSettings, resolveEditorFontFamily, useThemeMode } from "@/features/settings";
-import { fileLanguage } from "@/lib/file-types";
+import { fileLanguage, isProseLanguage } from "@/lib/file-types";
 import { mountReviewZones } from "../lib/review-zones";
 import { registerLaTeXLanguage } from "../monaco/latex";
 import { defineEditorThemes } from "../monaco/themes";
@@ -154,6 +154,7 @@ export const MonacoDiffEditor = memo(function MonacoDiffEditor({
           scrollBeyondLastLine: false,
           wordWrap: "on",
           diffWordWrap: "on",
+          unicodeHighlight: { ambiguousCharacters: !isProseLanguage(detectedLanguage) },
           fontSize: editorSettings?.fontSize ?? 13,
           fontFamily: resolveEditorFontFamily(editorSettings, detectedLanguage),
           lineNumbers: "on",

@@ -23,6 +23,7 @@ import {
   useKeyboardShortcuts,
 } from "@/features/settings";
 import { useWritingChecks } from "@/features/writing-checks";
+import { isProseLanguage } from "@/lib/file-types";
 import type { EditorSelection } from "@/types/editor-selection";
 import { clearActiveEditor, reportCursor, setActiveEditor } from "../lib/active-editor";
 import { type BibliographyEntry, missingCitations } from "../lib/bibliography";
@@ -693,7 +694,7 @@ export const MonacoEditor = memo(function MonacoEditor({
   }, []);
 
   const monacoLanguage = detectLanguage(language);
-  const prose = ["latex", "markdown", "plaintext"].includes(monacoLanguage);
+  const prose = isProseLanguage(monacoLanguage);
 
   return (
     <div ref={containerRef} className={`relative flex flex-col ${className}`}>
@@ -739,6 +740,9 @@ export const MonacoEditor = memo(function MonacoEditor({
           wrappingIndent: prose ? "same" : "indent",
           // Prose would otherwise suggest every word already in the document.
           wordBasedSuggestions: prose ? "off" : "matchingDocuments",
+          // Prose uses en dashes and curly quotes on purpose; flagging them as look-alikes
+          // of ASCII characters only helps in code.
+          unicodeHighlight: { ambiguousCharacters: !prose },
           automaticLayout: true,
           minimap: {
             enabled: editorSettings?.minimap?.enabled ?? false,

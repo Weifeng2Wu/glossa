@@ -87,3 +87,8 @@ export function fileType(path: string): FileType {
 export function fileLanguage(path: string): string {
   return LANGUAGES[extension(path)] ?? "plaintext";
 }
+
+/** Whether a Monaco language is written prose rather than code. */
+export function isProseLanguage(language: string): boolean {
+  return language === "latex" || language === "markdown" || language === "plaintext";
+}

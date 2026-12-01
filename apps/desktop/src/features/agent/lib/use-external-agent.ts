@@ -165,6 +165,36 @@ export function useExternalAgent({
     };
   }, [historyKey]);
 
+  // A new session (app start, project or agent switch) continues the most recent
+  // conversation, as long as nothing was said in it yet. "New conversation" stays new.
+  const resumedScope = useRef<string | null>(null);
+  useEffect(() => {
+    if (!historyKey || historyReady !== historyKey || resumedScope.current === sessionScope) return;
+    resumedScope.current = sessionScope;
+    const latest = history[0];
+    if (!latest || conversationId.current !== null || messages.length > 0) return;
+    const scope = sessionScope;
+    void loadChatRecord(historyKey, latest.id)
+      .then((record) => {
+        if (
+          scopeRef.current !== scope ||
+          conversationId.current !== null ||
+          messageScope.current !== null ||
+          restoringHistory.current ||
+          assistantId.current !== null
+        )
+          return;
+        conversationId.current = record.id;
+        setCurrentConversationId(record.id);
+        messageScope.current = scope;
+        restoredContext.current = record.messages;
+        setMessages(record.messages);
+      })
+      .catch((caught: unknown) => {
+        if (scopeRef.current === scope) setError(errorMessage(caught, translateRef.current));
+      });
+  }, [historyKey, historyReady, sessionScope, history, messages.length]);
+
   useEffect(() => {
     if (
       !historyKey ||

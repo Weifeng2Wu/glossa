@@ -272,10 +272,26 @@ export async function saveTranslationKey(
       : key
   ).trim();
   if (!replacement || translationCredentialMode(config.provider) === "none") return;
+  await writeTranslationCredential(config, field, "agent_api_key_write", { apiKey: replacement });
+}
+export async function deleteTranslationKey(
+  config: TranslationConfig,
+  field: "key" | "secretId" = "key",
+) {
+  if (translationCredentialMode(config.provider) === "none") return;
+  await writeTranslationCredential(config, field, "agent_api_key_delete", {});
+}
+/** Serializes credential writes per scope so a later read never sees a stale value. */
+async function writeTranslationCredential(
+  config: TranslationConfig,
+  field: "key" | "secretId",
+  command: "agent_api_key_write" | "agent_api_key_delete",
+  args: Record<string, string>,
+) {
   const scope = translationKeyScope(config, field);
   invalidateTranslationHealth(config);
   const operation = (pendingCredentialWrites.get(scope) ?? Promise.resolve()).then(() =>
-    invoke<void>("agent_api_key_write", { scope, apiKey: replacement }),
+    invoke<void>(command, { scope, ...args }),
   );
   pendingCredentialWrites.set(scope, operation);
   try {

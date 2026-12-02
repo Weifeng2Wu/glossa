@@ -99,6 +99,7 @@ pub fn run() {
             commands::external_agent::agent_shared_skills,
             commands::agent_credentials::agent_api_key_read,
             commands::agent_credentials::agent_api_key_write,
+            commands::agent_credentials::agent_api_key_delete,
             commands::academic_agent::academic_agent_start,
             commands::academic_agent::academic_api_request,
             commands::academic_agent::academic_agent_command,

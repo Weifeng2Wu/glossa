@@ -54,13 +54,13 @@ export function FontFamilySelect({
   );
 }
 
-export function SystemFontStatus({ fonts, status, retry }: ReturnType<typeof useSystemFonts>) {
+/** Only speaks up while fonts load or when they cannot be listed; a full list needs no note. */
+export function SystemFontStatus({ status, retry }: ReturnType<typeof useSystemFonts>) {
   const { t } = useI18n();
-
+  if (status === "ready") return null;
   return (
-    <p className="text-xs text-muted" role="status">
+    <p className="px-4 py-2.5 text-xs text-muted" role="status">
       {status === "loading" && t("settings.fonts.loading")}
-      {status === "ready" && t("settings.fonts.loaded", { count: fonts.length })}
       {status === "unavailable" && t("settings.fonts.unavailable")}
       {status === "error" && (
         <>

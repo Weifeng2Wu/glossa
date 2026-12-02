@@ -56,7 +56,7 @@ export function AgentSelectionSettings({
   }, [selection.ready, selection.selected, selection.setSelected, selected, statuses]);
 
   return (
-    <section className="mb-5 space-y-3 rounded-lg border border-border bg-background p-5 shadow-sm">
+    <section className="settings-card space-y-3">
       <label htmlFor={id} className="block text-sm font-semibold">
         {t("agent.external.defaultAgent")}
       </label>

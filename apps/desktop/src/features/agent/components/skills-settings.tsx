@@ -43,10 +43,7 @@ export function SkillsSettings({
   }, []);
 
   return (
-    <section
-      className="space-y-4 rounded-lg border border-border bg-background p-5 shadow-sm"
-      aria-label={t("settings.categories.skills")}
-    >
+    <section className="settings-card space-y-4" aria-label={t("settings.categories.skills")}>
       <FormatSkillBuilder
         key={JSON.stringify([agent.directory, selection?.selected])}
         agent={agent}

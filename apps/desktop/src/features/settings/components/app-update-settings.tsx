@@ -56,15 +56,7 @@ export function AppUpdateSettings() {
       </button>
     );
   return (
-    <section
-      className="mb-5 rounded-lg border border-border bg-background p-5 shadow-sm"
-      aria-labelledby="app-updates-title"
-    >
-      <div className="mb-4 border-b border-border pb-3">
-        <h3 id="app-updates-title" className="text-sm font-semibold">
-          {t("settings.updates.title")}
-        </h3>
-      </div>
+    <section data-app-updates className="settings-card" aria-label={t("settings.updates.title")}>
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-4">
           <div className="min-w-0 space-y-1">

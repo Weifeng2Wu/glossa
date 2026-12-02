@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useI18n } from "@/features/i18n";
 import {
   checkForUpdates,
@@ -16,6 +16,9 @@ import { updateStatusText } from "../lib/update-status";
 export function AutomaticUpdates() {
   const { t } = useI18n();
   const state = useSyncExternalStore(subscribeUpdates, getUpdateState, getServerUpdateState);
+  // "Later" hides this notice for the current version and phase; Settings still offers it.
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const notice = `${state.phase}:${state.release?.version ?? ""}`;
   useEffect(() => {
     let active = true;
     const check = () => {
@@ -28,7 +31,8 @@ export function AutomaticUpdates() {
       clearInterval(interval);
     };
   }, []);
-  if (state.phase !== "downloaded" && state.phase !== "installed") return null;
+  if ((state.phase !== "downloaded" && state.phase !== "installed") || dismissed === notice)
+    return null;
   return (
     <aside
       role="status"
@@ -47,15 +51,24 @@ export function AutomaticUpdates() {
           {t("settings.updates.failed", { error: state.error })}
         </p>
       )}
-      <button
-        type="button"
-        className="btn btn-primary btn-sm mt-3"
-        onClick={() => void (state.phase === "installed" ? restartAfterUpdate() : installUpdate())}
-      >
-        {t(
-          state.phase === "installed" ? "settings.updates.restart" : "settings.updates.installNow",
-        )}
-      </button>
+      <div className="mt-3 flex justify-end gap-2">
+        <button type="button" className="btn btn-sm" onClick={() => setDismissed(notice)}>
+          {t("settings.updates.later")}
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          onClick={() =>
+            void (state.phase === "installed" ? restartAfterUpdate() : installUpdate())
+          }
+        >
+          {t(
+            state.phase === "installed"
+              ? "settings.updates.restart"
+              : "settings.updates.installNow",
+          )}
+        </button>
+      </div>
     </aside>
   );
 }

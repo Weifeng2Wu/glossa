@@ -71,6 +71,15 @@ pub async fn agent_api_key_write(
     Ok(())
 }
 
+#[tauri::command]
+pub async fn agent_api_key_delete(app: AppHandle, scope: String) -> Result<(), String> {
+    let account = credential_account(&scope)?;
+    super::storage::internal_request(&app, json!({
+        "type": "credential_delete", "account": account,
+    })).await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::credential_account;

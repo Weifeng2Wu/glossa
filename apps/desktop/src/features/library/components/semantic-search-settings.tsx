@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
+import { SettingsSection } from "@/components/ui/settings-section";
 import { useI18n } from "@/features/i18n";
 import {
   hasEmbeddingKey,
@@ -65,14 +66,10 @@ export function SemanticSearchSettings() {
   );
 
   return (
-    <section
-      aria-label={t("library.semantic.title")}
-      className="mb-5 rounded-lg border border-border bg-background p-5 shadow-sm"
+    <SettingsSection
+      title={t("library.semantic.title")}
+      description={t("library.semantic.description")}
     >
-      <h3 className="text-sm font-semibold">{t("library.semantic.title")}</h3>
-      <p className="mb-4 mt-1 text-xs leading-relaxed text-muted">
-        {t("library.semantic.description")}
-      </p>
       <div className="space-y-3">
         {input("endpoint", t("library.semantic.endpoint"), {
           type: "url",
@@ -104,6 +101,6 @@ export function SemanticSearchSettings() {
           )}
         </div>
       </div>
-    </section>
+    </SettingsSection>
   );
 }

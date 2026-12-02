@@ -13,7 +13,7 @@ describe("automatic backup settings", () => {
         I18nProvider,
         null,
         createElement(SettingsPage, {
-          initialTab: "terminalGit",
+          initialTab: "sync",
           editorSettings: { ...DEFAULT_EDITOR_SETTINGS, ...settings },
           onUpdateEditorSettings: () => {},
           gitSync,
@@ -69,14 +69,45 @@ describe("automatic backup settings", () => {
 });
 
 describe("settings navigation", () => {
-  it("groups Git and cloud backup without editor reset controls", () => {
-    const markup = renderToStaticMarkup(
+  it("keeps every Git setting in Sync and backup, and only the terminal in Terminal", () => {
+    const sync = renderToStaticMarkup(
       createElement(I18nProvider, null, createElement(SettingsPage, { initialTab: "sync" })),
     );
-    expect(markup).toContain("Sync and backup");
-    expect(markup).toContain("R2 / S3 backup");
-    expect(markup).toContain("GitHub");
-    expect(markup).not.toContain("Restore defaults");
+    expect(sync).toContain("Sync and backup");
+    expect(sync).toContain("R2 / S3 backup");
+    expect(sync).toContain("GitHub");
+    expect(sync).toContain("Automatic backup");
+    expect(sync).toMatch(/<button[^>]*aria-label="Restore defaults"/);
+    const terminal = renderToStaticMarkup(
+      createElement(I18nProvider, null, createElement(SettingsPage, { initialTab: "terminal" })),
+    );
+    expect(terminal).toContain("Shell");
+    expect(terminal).not.toContain("Checking authentication");
+    expect(terminal).not.toContain("Automatic backup");
+  });
+  it.each([
+    "skills",
+    "shortcuts",
+    "library",
+    "updates",
+  ] as const)("offers no page-level reset on %s, which has nothing it would restore", (initialTab) => {
+    const markup = renderToStaticMarkup(
+      createElement(I18nProvider, null, createElement(SettingsPage, { initialTab })),
+    );
+    expect(markup).not.toMatch(/<button[^>]*aria-label="Restore defaults"/);
+  });
+  it("gives every category the same heading", () => {
+    for (const [initialTab, heading] of [
+      ["translation", "Translation"],
+      ["shortcuts", "Keyboard shortcuts"],
+      ["updates", "Software updates"],
+      ["library", "Library"],
+    ] as const) {
+      const markup = renderToStaticMarkup(
+        createElement(I18nProvider, null, createElement(SettingsPage, { initialTab })),
+      );
+      expect(markup).toMatch(new RegExp(`<h2[^>]*>${heading}</h2>`));
+    }
   });
   it("offers Google as the default in a dedicated translation category, without resetting editor preferences", () => {
     const markup = renderToStaticMarkup(
@@ -103,8 +134,8 @@ describe("settings navigation", () => {
       createElement(I18nProvider, null, createElement(SettingsPage, { initialTab: "updates" })),
     );
     expect(general).toContain("Software updates");
-    expect(general).not.toContain('id="app-updates-title"');
-    expect(updates).toContain('id="app-updates-title"');
+    expect(general).not.toContain("data-app-updates");
+    expect(updates).toContain("data-app-updates");
     expect(updates).toContain("Check for updates");
     expect(updates).not.toContain("Restore defaults");
     expect(updates).not.toContain(
@@ -149,9 +180,9 @@ describe("settings navigation", () => {
     expect(markup).toContain("General and editor");
   });
 
-  it("offers GitHub authentication controls in Terminal and Git settings", () => {
+  it("offers GitHub authentication controls in Sync and backup", () => {
     const markup = renderToStaticMarkup(
-      createElement(I18nProvider, null, createElement(SettingsPage, { initialTab: "terminalGit" })),
+      createElement(I18nProvider, null, createElement(SettingsPage, { initialTab: "sync" })),
     );
     expect(markup).toContain("GitHub");
     expect(markup).toContain("Checking authentication");

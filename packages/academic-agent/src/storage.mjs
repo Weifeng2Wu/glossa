@@ -402,7 +402,11 @@ export class AppDatabase {
     });
   }
   request(request) {
-    if (request.type === "credential_read" || request.type === "credential_write") {
+    if (
+      request.type === "credential_read" ||
+      request.type === "credential_write" ||
+      request.type === "credential_delete"
+    ) {
       if (typeof request.account !== "string" || !/^[a-f0-9]{64}$/.test(request.account))
         throw new Error("Invalid credential account.");
       if (request.type === "credential_read") {
@@ -410,6 +414,10 @@ export class AppDatabase {
           .prepare("SELECT value FROM api_credentials WHERE account=?")
           .get(request.account);
         return { value: record?.value ?? null };
+      }
+      if (request.type === "credential_delete") {
+        this.db.prepare("DELETE FROM api_credentials WHERE account=?").run(request.account);
+        return { ok: true };
       }
       if (
         typeof request.apiKey !== "string" ||

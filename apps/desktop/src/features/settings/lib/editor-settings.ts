@@ -128,3 +128,18 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   terminalFontSize: 13,
   terminalLineHeight: 1.4,
 };
+
+/** Which settings page owns a field; "Restore defaults" only resets the current page. */
+export type SettingsResetScope = "editor" | "terminal" | "git";
+
+function settingScope(key: string): SettingsResetScope {
+  if (key.startsWith("terminal")) return "terminal";
+  if (key.startsWith("git")) return "git";
+  return "editor";
+}
+
+export function defaultSettingsFor(scope: SettingsResetScope): Partial<EditorSettings> {
+  return Object.fromEntries(
+    Object.entries(DEFAULT_EDITOR_SETTINGS).filter(([key]) => settingScope(key) === scope),
+  ) as Partial<EditorSettings>;
+}

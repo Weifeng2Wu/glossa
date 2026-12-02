@@ -1,8 +1,10 @@
 "use client";
 
+import { XIcon } from "@phosphor-icons/react";
 import { Group as SelectGroup, Label as SelectLabel } from "@radix-ui/react-select";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Select,
   SelectContent,
@@ -16,6 +18,7 @@ import {
   AI_TRANSLATION_ENDPOINTS,
   DEFAULT_TRANSLATION_CONFIG,
   DEFAULT_TRANSLATION_PROMPT,
+  deleteTranslationKey,
   invalidateTranslationHealth,
   probeTranslationChannels,
   readTranslationConfig,
@@ -65,6 +68,11 @@ function TranslationStatusLight({ health }: { health: TranslationHealth }) {
   );
 }
 
+/** Model channels cost a paid request per check; the others are free to probe. */
+function billedPerRequest(config: TranslationConfig) {
+  return config.provider === "llm";
+}
+
 function TranslationRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col justify-between gap-3 border-b border-border/40 py-2 last:border-b-0 last:pb-0 sm:flex-row sm:items-center">
@@ -92,6 +100,7 @@ function CredentialField({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const revision = useRef(0);
   const scope = (() => {
     try {
@@ -145,39 +154,83 @@ function CredentialField({
       if (current === revision.current) setBusy(false);
     }
   }
+  async function clear() {
+    setConfirmClear(false);
+    const current = revision.current;
+    setBusy(true);
+    setError(false);
+    try {
+      await deleteTranslationKey(config, field);
+      if (current === revision.current) {
+        setMask("");
+        onSaved(config);
+      }
+    } catch {
+      if (current === revision.current) setError(true);
+    } finally {
+      if (current === revision.current) setBusy(false);
+    }
+  }
+  const label =
+    field === "secretId"
+      ? "SecretId"
+      : config.provider === "tencent"
+        ? "SecretKey"
+        : t("translation.keyPlaceholder");
   return (
     <div className="space-y-1.5 border-b border-border/40 py-2">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <label htmlFor={id} className="text-sm font-medium text-foreground-secondary">
-          {field === "secretId"
-            ? "SecretId"
-            : config.provider === "tencent"
-              ? "SecretKey"
-              : t("translation.keyPlaceholder")}
+          {label}
         </label>
-        <input
-          id={id}
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          className="settings-control settings-select max-w-full"
-          value={editing ? replacement : mask}
-          placeholder={t("translation.keyPlaceholder")}
-          disabled={busy || !scope || !isTauri()}
-          onFocus={() => {
-            setEditing(true);
-            setReplacement("");
-          }}
-          onChange={(event) => setReplacement(event.target.value)}
-          onBlur={() => void commit()}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              event.currentTarget.blur();
-            }
-          }}
-        />
+        <div className="flex max-w-full items-center gap-1">
+          <input
+            id={id}
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            className="settings-control settings-select max-w-full"
+            value={editing ? replacement : mask}
+            placeholder={t("translation.keyPlaceholder")}
+            disabled={busy || !scope || !isTauri()}
+            onFocus={() => {
+              setEditing(true);
+              setReplacement("");
+            }}
+            onChange={(event) => setReplacement(event.target.value)}
+            onBlur={() => void commit()}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                event.currentTarget.blur();
+              }
+            }}
+          />
+          {mask && !editing && (
+            <Tooltip label={t("translation.keyClear")}>
+              <button
+                type="button"
+                className="toolbar-icon-button"
+                disabled={busy}
+                aria-label={t("translation.keyClear")}
+                onClick={() => setConfirmClear(true)}
+              >
+                <XIcon className="size-3.5" aria-hidden="true" />
+              </button>
+            </Tooltip>
+          )}
+        </div>
       </div>
+      {confirmClear && (
+        <ConfirmDialog
+          title={t("translation.keyClearTitle", { name: label })}
+          message={t("translation.keyClearMessage")}
+          confirmLabel={t("translation.keyClear")}
+          danger
+          onConfirm={() => void clear()}
+          onCancel={() => setConfirmClear(false)}
+        />
+      )}
       {error && (
         <p role="alert" className="text-xs text-error">
           {t("translation.vaultError")}
@@ -194,35 +247,46 @@ export function TranslationSettings() {
   const [error, setError] = useState("");
   // What the user is typing; an emptied box stays empty (the default applies) until reset.
   const [promptDraft, setPromptDraft] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [, refreshHealth] = useState(0);
   const requests = useRef(new Set<AbortController>());
   const latestConfigs = useRef(new Map<TranslationProvider, TranslationConfig>());
   const pendingProbes = useRef(new Map<TranslationProvider, TranslationConfig>());
+  const pendingForce = useRef(false);
   const probeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const runProbes = useCallback((configs: TranslationConfig[]) => {
-    if (!isTauri()) return;
+  const runProbes = useCallback((configs: TranslationConfig[], force = false) => {
+    if (!isTauri() || !configs.length) return;
     const controller = new AbortController();
     requests.current.add(controller);
     void probeTranslationChannels(
       configs,
       controller.signal,
       (candidate) => latestConfigs.current.get(candidate.provider) === candidate,
+      // Billed channels only get local checks unless the user pressed Test.
+      (candidate) => force || !billedPerRequest(candidate),
     ).finally(() => requests.current.delete(controller));
   }, []);
+  /**
+   * Re-checks channels after a change. Billed channels only get local checks (missing
+   * endpoint, model or key) unless the user presses Test (`force`).
+   */
   const scheduleProbes = useCallback(
-    (configs: TranslationConfig[], delay = 400) => {
+    (configs: TranslationConfig[], { delay = 400, force = false } = {}) => {
       for (const config of configs) {
         const snapshot = { ...config };
         latestConfigs.current.set(snapshot.provider, snapshot);
         pendingProbes.current.set(snapshot.provider, snapshot);
         invalidateTranslationHealth(snapshot);
       }
+      if (force) pendingForce.current = true;
       if (probeTimer.current) clearTimeout(probeTimer.current);
       probeTimer.current = setTimeout(() => {
         const pending = [...pendingProbes.current.values()];
+        const forced = pendingForce.current;
         pendingProbes.current.clear();
+        pendingForce.current = false;
         probeTimer.current = null;
-        runProbes(pending);
+        runProbes(pending, forced);
       }, delay);
     },
     [runProbes],
@@ -236,7 +300,9 @@ export function TranslationSettings() {
       provider === initial.provider ? initial : selectTranslationProvider(initial, provider),
     );
     for (const config of configs) latestConfigs.current.set(config.provider, config);
-    const initialProbe = setTimeout(() => runProbes(configs), 0);
+    // Results are cached for the session; only check channels that have no result yet.
+    const unchecked = configs.filter((config) => readTranslationHealth(config).status === "idle");
+    const initialProbe = setTimeout(() => runProbes(unchecked), 0);
     window.addEventListener(TRANSLATION_STORAGE, load);
     return () => {
       window.removeEventListener(TRANSLATION_STORAGE, load);
@@ -248,7 +314,8 @@ export function TranslationSettings() {
       requests.current.clear();
     };
   }, [runProbes]);
-  function update(patch: Partial<TranslationConfig>) {
+  /** `probe: false` saves without re-checking; text fields check once editing ends. */
+  function update(patch: Partial<TranslationConfig>, { probe = true } = {}) {
     const next = { ...config, ...patch };
     setConfig(next);
     setError("");
@@ -258,6 +325,9 @@ export function TranslationSettings() {
       JSON.stringify({ ...next, prompt: "" }) === JSON.stringify({ ...config, prompt: "" });
     if (promptOnly) {
       // Nothing to re-check.
+    } else if (!probe) {
+      invalidateTranslationHealth(next);
+      latestConfigs.current.set(next.provider, next);
     } else if (languagesChanged) {
       scheduleProbes(
         (Object.keys(TRANSLATION_PROVIDERS) as TranslationProvider[]).map((provider) =>
@@ -274,6 +344,10 @@ export function TranslationSettings() {
       setError(t("translation.configError"));
     }
   }
+  /** Checks a text field's edit once, when the field loses focus. */
+  const probeIfEdited = () => {
+    if (readTranslationHealth(config).status === "idle") scheduleProbes([config], { delay: 0 });
+  };
   const credentialMode = translationCredentialMode(config.provider);
   const modelProvider = config.provider === "llm";
   const health = readTranslationHealth(config);
@@ -287,14 +361,7 @@ export function TranslationSettings() {
   };
   const docsUrl = config.provider in docs ? docs[config.provider as keyof typeof docs] : undefined;
   return (
-    <section
-      aria-label={t("translation.title")}
-      className="mb-5 rounded-lg border border-border bg-background p-5 shadow-sm"
-    >
-      <div className="mb-4 border-b border-border pb-3">
-        <h3 className="text-sm font-semibold tracking-tight">{t("translation.title")}</h3>
-        <p className="mt-0.5 text-xs text-muted">{t("settings.categories.translationDesc")}</p>
-      </div>
+    <section aria-label={t("translation.title")} className="settings-card">
       <div className="space-y-4">
         <TranslationRow label={t("translation.provider")}>
           <Select
@@ -348,6 +415,14 @@ export function TranslationSettings() {
             </SelectContent>
           </Select>
         </TranslationRow>
+        {health.status === "failed" && (
+          <p role="alert" className="select-text text-xs text-error">
+            {health.errorKey ? t(health.errorKey) : t("translation.status.failed")}
+          </p>
+        )}
+        {modelProvider && health.status === "idle" && (
+          <p className="text-xs text-muted">{t("translation.modelTestHint")}</p>
+        )}
         {(["source", "target"] as const).map((field) => (
           <TranslationRow key={field} label={t(`translation.${field}`)}>
             <select
@@ -376,7 +451,8 @@ export function TranslationSettings() {
               placeholder={
                 modelProvider ? "https://api.openai.com/v1" : "http://127.0.0.1:1188/translate"
               }
-              onChange={(event) => update({ baseUrl: event.target.value })}
+              onChange={(event) => update({ baseUrl: event.target.value }, { probe: false })}
+              onBlur={probeIfEdited}
             />
             {modelProvider && (
               <datalist id={`${id}-endpoints`}>
@@ -394,7 +470,7 @@ export function TranslationSettings() {
               className={controls}
               value={config.model}
               placeholder={t("translation.modelPlaceholder")}
-              onChange={(event) => update({ model: event.target.value })}
+              onChange={(event) => update({ model: event.target.value }, { probe: false })}
             />
           </TranslationRow>
         )}
@@ -468,7 +544,7 @@ export function TranslationSettings() {
             <CredentialField
               config={config}
               field="secretId"
-              onSaved={(config) => scheduleProbes([config], 0)}
+              onSaved={(config) => scheduleProbes([config], { delay: 0 })}
             />
             <TranslationRow label={t("translation.region")}>
               <select
@@ -493,12 +569,16 @@ export function TranslationSettings() {
               className={controls}
               value={config.region}
               placeholder="global / eastasia"
-              onChange={(event) => update({ region: event.target.value })}
+              onChange={(event) => update({ region: event.target.value }, { probe: false })}
+              onBlur={probeIfEdited}
             />
           </TranslationRow>
         )}
         {credentialMode !== "none" && (
-          <CredentialField config={config} onSaved={(config) => scheduleProbes([config], 0)} />
+          <CredentialField
+            config={config}
+            onSaved={(config) => scheduleProbes([config], { delay: 0 })}
+          />
         )}
         {docsUrl && (
           <a
@@ -517,21 +597,27 @@ export function TranslationSettings() {
             type="button"
             className="btn btn-sm"
             disabled={health.status === "testing" || !isTauri()}
-            onClick={() => scheduleProbes([config], 0)}
+            onClick={() => scheduleProbes([config], { delay: 0, force: true })}
           >
             {t(health.status === "testing" ? "translation.testing" : "translation.test")}
           </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => {
-              setPromptDraft(null);
-              update(DEFAULT_TRANSLATION_CONFIG);
-            }}
-          >
+          <button type="button" className="btn btn-sm" onClick={() => setConfirmReset(true)}>
             {t("translation.reset")}
           </button>
         </div>
+        {confirmReset && (
+          <ConfirmDialog
+            title={t("translation.resetTitle")}
+            message={t("translation.resetMessage")}
+            confirmLabel={t("translation.reset")}
+            onConfirm={() => {
+              setConfirmReset(false);
+              setPromptDraft(null);
+              update(DEFAULT_TRANSLATION_CONFIG);
+            }}
+            onCancel={() => setConfirmReset(false)}
+          />
+        )}
         {error && (
           <p role="alert" className="mt-3 text-xs text-error">
             {error}

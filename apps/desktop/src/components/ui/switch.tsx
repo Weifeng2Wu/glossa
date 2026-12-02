@@ -14,21 +14,21 @@ export const Switch = React.forwardRef<
   <SwitchPrimitive.Root
     ref={ref}
     className={`
-      peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center
-      border border-border transition-colors
-      focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2
+      peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full
+      border transition-colors duration-150
+      focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background
       disabled:cursor-not-allowed disabled:opacity-50
       data-[state=checked]:bg-accent data-[state=checked]:border-accent
-      data-[state=unchecked]:bg-surface-secondary data-[state=unchecked]:hover:border-border-dark
+      data-[state=unchecked]:bg-surface-secondary data-[state=unchecked]:border-border data-[state=unchecked]:hover:border-border-dark
       ${className ?? ""}
     `.trim()}
     {...props}
   >
     <SwitchPrimitive.Thumb
       className={`
-        pointer-events-none block h-3.5 w-3.5 shadow-sm transition-transform
-        data-[state=checked]:translate-x-[15px] data-[state=checked]:bg-background
-        data-[state=unchecked]:translate-x-[3px] data-[state=unchecked]:bg-border-dark
+        pointer-events-none block size-3.5 rounded-full shadow-sm transition-transform duration-150
+        data-[state=checked]:translate-x-[18px] data-[state=checked]:bg-accent-foreground
+        data-[state=unchecked]:translate-x-[2px] data-[state=unchecked]:bg-border-dark
       `.trim()}
     />
   </SwitchPrimitive.Root>

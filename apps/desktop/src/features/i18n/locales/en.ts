@@ -1,7 +1,5 @@
 export const en = {
   cloudBackup: {
-    category: "Sync and backup",
-    description: "GitHub sync · R2/S3 backup",
     title: "R2 / S3 backup",
     desktopOnly: "Cloud backup is available in the desktop app.",
     scope:
@@ -140,7 +138,7 @@ export const en = {
     title: "Document layout parsing",
     description:
       "Turns scanned PDFs and images into text for Agents that cannot read images. Files are uploaded to the provider you choose, and the parsed text is then sent to your Agent.",
-    provider: "Parsing provider",
+    provider: "Parsing service",
     apiKey: "API key",
     fixedBaseUrl: "Base URL: {url}",
     getKey: "Get an API key",
@@ -149,15 +147,14 @@ export const en = {
     chineseEnglish: "Chinese and English",
     english: "English only",
     ocr: "Force OCR",
-    custom: "Custom provider (OpenAI-compatible)",
-    useCustom: "Use a custom provider",
+    custom: "Custom service (OpenAI-compatible)",
     baseUrl: "Base URL",
     model: "Model",
     prompt: "Parsing prompt",
-    save: "Save",
     test: "Test connection",
     testOk: "The parsing service responded.",
-    saved: "Settings saved.",
+    saved: "API key saved.",
+    autoSave: "The API key saves when you leave the field.",
     unauthorized:
       "The API key is invalid or has expired (401). Copy the full key from the parsing provider and try again.",
     forbidden:
@@ -169,7 +166,7 @@ export const en = {
     networkError: "Could not reach the parsing service. Check your network, proxy and Base URL.",
     failed: "The request did not complete: {error}",
     missing:
-      "Document layout parsing is not set up. In Settings → General and editor, choose a provider and enter an API key. A custom provider also needs a Base URL, model and prompt.",
+      "Document layout parsing is not set up. In Settings → Agent, choose a service and enter an API key. A custom service also needs a Base URL, model and prompt.",
     keyError: "Could not read the parsing API key from Glossa’s local SQLite database.",
     saveError: "Could not save the parsing settings.",
     invalidImage: "This image cannot be parsed. Use a PNG, JPEG or WebP image of at most 240 KB.",
@@ -226,8 +223,6 @@ export const en = {
       "Skill saved to the Skills library below. Make sure it is installed before you ask the Agent to review a manuscript.",
   },
   shortcuts: {
-    title: "Keyboard shortcuts",
-    description: "View and change shortcuts",
     help: "Select a shortcut, then press the new keys. Backspace clears it; Esc cancels.",
     reset: "Restore defaults",
     resetTitle: "Restore the default shortcuts?",
@@ -1170,10 +1165,19 @@ export const en = {
     modelPlaceholder: "Model name",
     region: "Region",
     keyPlaceholder: "API key",
+    keyClear: "Remove key",
+    keyClearTitle: "Remove {name}?",
+    keyClearMessage:
+      "The key saved on this device for this service is deleted. Enter it again to use the service.",
     getKey: "Get an API key",
     test: "Check now",
     testing: "Checking…",
+    modelTestHint:
+      "Each check of AI translation is a billed request, so it is not checked automatically. Select Check now when the setup is complete.",
     reset: "Restore defaults",
+    resetTitle: "Restore translation defaults?",
+    resetMessage:
+      "The service, languages, endpoint and prompt return to their defaults. Saved keys are kept.",
     saveError: "Could not save the translation settings.",
     vaultError: "Could not read/save the local credential. Check the endpoint and retry.",
     keyError:
@@ -1691,7 +1695,7 @@ export const en = {
       },
       layoutParser: {
         title: "Document layout parsing (optional)",
-        body: "Layout parsing turns scanned PDFs and images into text for Agents that cannot read images. Choose MinerU and enter an API key, then save or test. A custom provider needs a Base URL and a vision model.",
+        body: "Layout parsing turns scanned PDFs and images into text for Agents that cannot read images. Choose MinerU and enter an API key (it saves automatically), then select Test connection. A custom service needs a Base URL and a vision model.",
       },
       webSearch: {
         title: "Web search (optional)",
@@ -1719,26 +1723,43 @@ export const en = {
     decrease: "{setting}: decrease",
     increase: "{setting}: increase",
     restoreDefaults: "Restore defaults",
-    restoreEditorTitle: "Restore default settings?",
+    restoreEditorTitle: "Restore General and editor defaults?",
     restoreEditorMessage:
-      "Editor, font, terminal and Git settings return to their defaults. Language, theme, Agent, translation and shortcuts are not affected.",
+      "Font, display, editing and minimap settings return to their defaults. Language, theme, writing checks and other categories are not affected.",
+    restoreTerminalTitle: "Restore terminal defaults?",
+    restoreTerminalMessage:
+      "The terminal font, size, line height and shell return to their defaults.",
+    restoreGitTitle: "Restore Git defaults?",
+    restoreGitMessage:
+      "Automatic remote checks and automatic backup return to their defaults. GitHub sign-in and R2/S3 backup are not affected.",
     restoreAgentTitle: "Restore default Agent settings?",
     restoreAgentMessage:
       "The model, permission mode and response preferences return to their defaults. Saved API keys are kept.",
+    navGroups: {
+      preferences: "Preferences",
+      research: "Research",
+      ai: "AI",
+      system: "System",
+    },
     categories: {
       general: "General and editor",
-      generalDesc: "Language, appearance, fonts and editing",
-      editor: "Editor",
+      generalDesc: "Language, theme, fonts, editing and writing checks",
+      library: "Library",
+      libraryDesc: "Find papers by meaning",
       translation: "Translation",
       translationDesc: "Service and languages for translating PDFs",
-      terminalGit: "Terminal and Git",
-      terminalGitDesc: "Terminal, GitHub sign-in, sync and backup",
       agent: "Agent",
-      agentDesc: "Model, permissions and response preferences",
+      agentDesc: "Model, permissions, response preferences and layout parsing",
       skills: "Skills",
       skillsDesc: "Import and manage Skills for the Agent",
+      terminal: "Terminal",
+      terminalDesc: "Font, line height and shell",
+      sync: "Sync and backup",
+      syncDesc: "Git, GitHub and R2/S3 backup",
+      shortcuts: "Keyboard shortcuts",
+      shortcutsDesc: "View and change shortcuts",
       updates: "Software updates",
-      updatesDesc: "Version and updates",
+      updatesDesc: "Current version and automatic updates",
     },
     keywords: {
       semantic: "semantic search embedding vector meaning OpenAI Ollama",
@@ -1775,14 +1796,13 @@ export const en = {
       serif: "Serif",
       monospace: "Monospace",
       loading: "Loading system fonts…",
-      loaded: "Installed font families found: {count}",
       unavailable: "Installed fonts are listed in the desktop app. Presets are available here.",
       error: "Could not load the installed fonts. Presets are still available.",
     },
     display: {
       title: "Display",
       fontSize: "Font size",
-      fontSizeDesc: "Size of text in the editor, in pixels.",
+      fontSizeDesc: "Size of editor text, in pixels.",
       lineHeight: "Line height",
       lineHeightDesc: "As a multiple of the font size.",
       lineNumbers: "Line numbers",
@@ -1818,15 +1838,14 @@ export const en = {
       enableDesc: "An overview of the whole document beside the editor.",
       side: "Position",
       showSlider: "Show slider",
-      renderCharacters: "Draw characters",
-      renderCharactersDesc: "Draw text instead of colored blocks.",
+      renderCharacters: "Show characters",
+      renderCharactersDesc: "Show text outlines instead of colored blocks.",
       scale: "Scale",
     },
     terminalSection: {
       title: "Terminal",
       fontFamily: "Font",
-      fontFamilyDesc:
-        "Set separately from the editor fonts. Use a monospaced font: with a proportional font, terminal output does not line up.",
+      fontFamilyDesc: "Use a monospaced font, or terminal output will not line up.",
       fontAuto: "Automatic monospace (recommended)",
       fontSystemMono: "System monospace",
       fontSize: "Font size",
@@ -1851,7 +1870,7 @@ export const en = {
       lastBackupNever: "No backup yet in this session.",
       syncProject: "Current project",
       syncHint:
-        "Checking only downloads information about remote commits. Pulling applies those commits to your local files.",
+        "“Check remote updates” only downloads information about remote commits. “Pull updates” applies them to your local files.",
       fetchNow: "Check remote updates",
       pullNow: "Pull updates",
       syncBusy: "Working…",
@@ -1926,12 +1945,14 @@ export const en = {
       installed: "The update is installed. Restart Glossa to finish.",
       installedVersion: "Version {version} is installed. Restart Glossa to finish.",
       restart: "Restart now",
+      later: "Later",
       saveFirst: "Save your work before installing.",
       automatic: "Automatic updates",
       automaticDesc:
         "Checks for updates at startup and every 6 hours, and downloads them. Installing always asks first.",
       notes: "Release notes",
-      unavailable: "Updates are not available in this build.",
+      unavailable:
+        "In-app updates are not enabled in this build. Download new versions from the releases page.",
       desktopOnly: "Updates are available in the desktop app.",
       loading: "Reading the version…",
       failed: "The update failed: {error}",

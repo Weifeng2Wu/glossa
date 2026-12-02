@@ -2,7 +2,7 @@
 
 import { ArrowCounterClockwiseIcon, XIcon } from "@phosphor-icons/react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/features/i18n";
 import {
@@ -18,7 +18,14 @@ import {
 } from "../lib/keyboard-shortcuts";
 import { useKeyboardShortcuts } from "../lib/use-keyboard-shortcuts";
 
-export function KeyboardShortcutSettings({ query = "" }: { query?: string }) {
+export function KeyboardShortcutSettings({
+  query = "",
+  heading,
+}: {
+  query?: string;
+  /** Shown above the list only when something matches, e.g. a search result group label. */
+  heading?: ReactNode;
+}) {
   const { t } = useI18n();
   const { bindings, updateShortcut, resetShortcuts } = useKeyboardShortcuts();
   const [recording, setRecording] = useState<ShortcutId | null>(null);
@@ -29,7 +36,7 @@ export function KeyboardShortcutSettings({ query = "" }: { query?: string }) {
   const customized = SHORTCUTS.some((item) => bindings[item.id] !== DEFAULT_SHORTCUTS[item.id]);
   const normalizedQuery = query.trim().toLowerCase();
   const matching = SHORTCUTS.filter((item) =>
-    `${t("shortcuts.title")} ${t(`shortcuts.actions.${item.id}`)} ${t(`shortcuts.categories.${item.category}`)} ${displayShortcut(bindings[item.id], mac)}`
+    `${t("settings.categories.shortcuts")} ${t(`shortcuts.actions.${item.id}`)} ${t(`shortcuts.categories.${item.category}`)} ${displayShortcut(bindings[item.id], mac)}`
       .toLowerCase()
       .includes(normalizedQuery),
   );
@@ -54,7 +61,8 @@ export function KeyboardShortcutSettings({ query = "" }: { query?: string }) {
   }
   if (!matching.length) return null;
   return (
-    <section className="space-y-5" aria-label={t("shortcuts.title")}>
+    <section className="space-y-8" aria-label={t("settings.categories.shortcuts")}>
+      {heading}
       <div className="flex items-center justify-between gap-4">
         <p className="min-w-0 text-xs leading-5 text-muted">{t("shortcuts.help")}</p>
         <button
@@ -76,17 +84,17 @@ export function KeyboardShortcutSettings({ query = "" }: { query?: string }) {
         const items = matching.filter((item) => item.category === category);
         if (!items.length) return null;
         return (
-          <section
-            key={category}
-            className="overflow-hidden rounded-lg border border-border bg-background"
-          >
-            <h3 className="border-b border-border bg-surface-secondary px-4 py-3 text-sm font-semibold">
+          <section key={category} className="space-y-2">
+            <h3 className="px-1 text-[13px] font-semibold text-foreground">
               {t(`shortcuts.categories.${category}`)}
             </h3>
-            <ul className="divide-y divide-border">
+            <ul className="settings-group">
               {items.map((item) => (
-                <li key={item.id} className="flex items-center justify-between gap-4 px-4 py-3">
-                  <span className="text-sm text-foreground-secondary">
+                <li
+                  key={item.id}
+                  className="flex min-h-12 items-center justify-between gap-4 px-4 py-2"
+                >
+                  <span className="text-sm text-foreground">
                     {t(`shortcuts.actions.${item.id}`)}
                     {bindings[item.id] !== item.default && (
                       <span className="ml-2 text-xs text-accent">{t("shortcuts.custom")}</span>

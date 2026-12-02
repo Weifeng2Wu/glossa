@@ -78,7 +78,11 @@ describe("settings organization", () => {
     const markup = renderToStaticMarkup(createElement(SettingsWithAgent));
     expect(markup).toContain(`rounded-full ${color}`);
     expect(markup).toContain(text);
-    if (error) expect(markup).toContain(`title="${error}"`);
+    // A failure is spelled out in full above the settings, not hidden in a tooltip.
+    if (error) {
+      expect(markup).toContain('role="alert"');
+      expect(markup).toContain(error);
+    }
   });
 
   it("shows general and editor controls in one category", () => {
@@ -95,7 +99,8 @@ describe("settings organization", () => {
     ])
       expect(markup).toContain(key);
     expect(markup).not.toContain("settings.categories.editor");
-    expect(markup).toContain("settings.categories.terminalGit");
+    expect(markup).toContain("settings.categories.terminal");
+    expect(markup).not.toContain("layoutParser.title");
   });
 
   it("routes old editor links to the merged category", () => {
@@ -105,7 +110,7 @@ describe("settings organization", () => {
     expect(markup).not.toContain("settings.categories.editor");
   });
 
-  it("keeps every theme available in a three-row scroll area", () => {
+  it("previews every theme, grouped into light and dark", () => {
     const markup = renderToStaticMarkup(
       createElement(ThemeGrid, {
         theme: "nord-light",
@@ -114,11 +119,10 @@ describe("settings organization", () => {
       }),
     );
     expect(markup).toContain('aria-label="Appearance themes"');
-    expect(markup).toContain("max-h-[21.5rem]");
-    expect(markup).toContain("auto-rows-[6.5rem]");
-    expect(markup).toContain("overflow-y-auto");
-    expect(markup).toContain("grid-cols-2");
-    expect(markup).toContain("sm:grid-cols-3");
+    expect(markup).not.toContain("overflow-y-auto");
+    expect(markup.indexOf("settings.general.themeLight")).toBeLessThan(
+      markup.indexOf("settings.general.themeDark"),
+    );
     expect(markup.match(/<button /g)).toHaveLength(THEMES.length);
     expect(markup.match(/aria-pressed="true"/g)).toHaveLength(1);
     expect(markup).toMatch(/aria-label="Nord Light" aria-pressed="true"/);

@@ -97,6 +97,19 @@
   background-color: transparent;
 }
 
+/* A self-contained panel on the settings page; matches `.settings-group`. */
+.settings-card {
+  @apply rounded-xl border border-border bg-surface p-5;
+}
+
+/* A grouped list of setting rows: one rounded surface, hairlines between rows. */
+.settings-group {
+  @apply overflow-hidden rounded-xl border border-border bg-surface;
+}
+.settings-group > * + * {
+  border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+
 .settings-control,
 .settings-number-stepper {
   @apply h-9 min-w-0 max-w-full rounded-md border border-border bg-background text-sm text-foreground transition-colors duration-150;
@@ -133,6 +146,33 @@
 
 .settings-select {
   @apply w-64 text-left;
+}
+
+/* Native selects draw the same chevron as the custom Select, in theme colours. */
+select.settings-control {
+  appearance: none;
+  padding-right: 2rem;
+  /* Two 1.5px strokes meeting in a "v", like the CaretDown icon of the custom Select. */
+  background-image:
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 0.75px),
+      var(--muted) calc(50% - 0.75px),
+      var(--muted) calc(50% + 0.75px),
+      transparent calc(50% + 0.75px)
+    ),
+    linear-gradient(
+      135deg,
+      transparent calc(50% - 0.75px),
+      var(--muted) calc(50% - 0.75px),
+      var(--muted) calc(50% + 0.75px),
+      transparent calc(50% + 0.75px)
+    );
+  background-position:
+    calc(100% - 19px) 55%,
+    calc(100% - 14px) 55%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
 }
 
 textarea.settings-control {

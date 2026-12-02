@@ -258,6 +258,38 @@ describe("translation settings UI", () => {
     expect(prompt.value).toBe(DEFAULT_TRANSLATION_PROMPT);
     expect(JSON.parse(mock.storage.get(TRANSLATION_STORAGE) ?? "{}").prompt).toBe("");
   });
+  it("never sends a billed AI translation check unless the user presses Test", async () => {
+    storedCredentials();
+    mock.storage.set(
+      TRANSLATION_STORAGE,
+      JSON.stringify({
+        ...selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, "llm"),
+        baseUrl: "https://models.example/v1",
+        model: "translator",
+      }),
+    );
+    const aiRequests = () =>
+      mock.invoke.mock.calls.filter(
+        ([command, args]) => command === "translation_request" && args.config.provider === "llm",
+      );
+    await render();
+    await advance(400);
+    expect(aiRequests()).toHaveLength(0);
+    expect(host.textContent).toContain("translation.modelTestHint");
+    const model = host.querySelector<HTMLInputElement>('input[aria-label="translation.model"]');
+    if (!model) throw new Error("Missing model");
+    await change(model, "translator-2");
+    await act(async () => model.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    await advance(400);
+    expect(aiRequests()).toHaveLength(0);
+    const test = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "translation.test",
+    );
+    await act(async () => test?.click());
+    await advance();
+    expect(aiRequests()).toHaveLength(1);
+    expect(aiRequests()[0]?.[1].config.model).toBe("translator-2");
+  });
   it("does not send duplicate initial probes under StrictMode", async () => {
     await act(async () =>
       root.render(createElement(StrictMode, null, createElement(TranslationSettings))),

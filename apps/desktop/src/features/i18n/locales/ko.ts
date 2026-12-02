@@ -2,8 +2,6 @@ import type { TranslationDictionary } from "./en";
 
 export const ko: TranslationDictionary = {
   cloudBackup: {
-    category: "동기화 및 백업",
-    description: "GitHub 동기화 · R2/S3 백업",
     title: "R2 / S3 백업",
     desktopOnly: "클라우드 백업은 데스크톱 앱에서 사용할 수 있습니다.",
     scope:
@@ -139,7 +137,7 @@ export const ko: TranslationDictionary = {
     title: "문서 레이아웃 분석",
     description:
       "스캔한 PDF와 이미지를 텍스트로 변환하여 이미지를 읽지 못하는 Agent가 사용할 수 있게 합니다. 파일은 선택한 공급자에 업로드되고, 분석된 텍스트는 Agent로 전송됩니다.",
-    provider: "분석 공급자",
+    provider: "분석 서비스",
     apiKey: "API 키",
     fixedBaseUrl: "Base URL: {url}",
     getKey: "API 키 발급",
@@ -148,15 +146,14 @@ export const ko: TranslationDictionary = {
     chineseEnglish: "중국어 및 영어",
     english: "영어만",
     ocr: "OCR 강제 적용",
-    custom: "사용자 지정 공급자(OpenAI 호환)",
-    useCustom: "사용자 지정 공급자 사용",
+    custom: "사용자 지정 서비스(OpenAI 호환)",
     baseUrl: "Base URL",
     model: "모델",
     prompt: "분석 프롬프트",
-    save: "저장",
     test: "연결 테스트",
     testOk: "분석 서비스가 정상적으로 응답했습니다.",
-    saved: "설정을 저장했습니다.",
+    saved: "API 키를 저장했습니다.",
+    autoSave: "API 키는 입력란을 벗어날 때 자동으로 저장됩니다.",
     unauthorized:
       "API 키가 유효하지 않거나 만료되었습니다(401). 분석 공급자에서 전체 키를 복사한 후 다시 시도하세요.",
     forbidden: "이 API 키에는 접근 권한이 없습니다(403). 키 권한과 계정 상태를 확인하세요.",
@@ -167,7 +164,7 @@ export const ko: TranslationDictionary = {
     networkError: "분석 서비스에 연결할 수 없습니다. 네트워크, 프록시, Base URL을 확인하세요.",
     failed: "요청을 완료하지 못했습니다: {error}",
     missing:
-      "문서 레이아웃 분석이 설정되지 않았습니다. 설정 → 일반 및 편집기에서 공급자를 선택하고 API 키를 입력하세요. 사용자 지정 공급자는 Base URL, 모델, 프롬프트도 필요합니다.",
+      "문서 레이아웃 분석이 설정되지 않았습니다. 설정 → Agent에서 서비스를 선택하고 API 키를 입력하십시오. 사용자 지정 서비스는 Base URL, 모델, 프롬프트도 필요합니다.",
     keyError: "Glossa의 로컬 SQLite 데이터베이스에서 분석 API 키를 읽지 못했습니다.",
     saveError: "분석 설정을 저장하지 못했습니다.",
     invalidImage:
@@ -225,8 +222,6 @@ export const ko: TranslationDictionary = {
       "Skill을 아래 Skills 라이브러리에 저장했습니다. Agent에 원고 검토를 요청하기 전에 설치되어 있는지 확인하세요.",
   },
   shortcuts: {
-    title: "키보드 단축키",
-    description: "단축키 보기 및 변경",
     help: "단축키를 선택한 다음 새 키 조합을 누르세요. Backspace는 지우기, Esc는 취소입니다.",
     reset: "기본값 복원",
     resetTitle: "기본 단축키를 복원하시겠습니까?",
@@ -1164,10 +1159,19 @@ export const ko: TranslationDictionary = {
     modelPlaceholder: "모델 이름",
     region: "리전",
     keyPlaceholder: "API 키",
+    keyClear: "키 삭제",
+    keyClearTitle: "{name}을(를) 삭제하시겠습니까?",
+    keyClearMessage:
+      "이 기기에 저장된 이 서비스의 키가 삭제됩니다. 서비스를 사용하려면 다시 입력해야 합니다.",
     getKey: "API 키 발급",
     test: "지금 확인",
     testing: "확인 중…",
+    modelTestHint:
+      "AI 번역은 확인할 때마다 요금이 부과되는 요청이므로 자동으로 확인하지 않습니다. 설정을 마친 후 지금 확인을 누르십시오.",
     reset: "기본값 복원",
+    resetTitle: "번역 기본 설정을 복원하시겠습니까?",
+    resetMessage:
+      "번역 서비스, 언어, 엔드포인트, 프롬프트가 기본값으로 돌아갑니다. 저장된 키는 유지됩니다.",
     saveError: "번역 설정을 저장하지 못했습니다.",
     vaultError: "로컬 인증 정보 읽기/저장 실패. URL을 확인하고 다시 시도하세요.",
     keyError: "인증 정보가 없거나 거부되었습니다. 이 서비스의 키와 권한을 확인해 주세요.",
@@ -1686,7 +1690,7 @@ export const ko: TranslationDictionary = {
       },
       layoutParser: {
         title: "문서 레이아웃 분석(선택)",
-        body: "레이아웃 분석은 스캔한 PDF와 이미지를 텍스트로 변환하여 이미지를 읽지 못하는 Agent가 사용할 수 있게 합니다. MinerU를 선택하고 API 키를 입력한 다음 저장하거나 테스트하세요. 사용자 지정 공급자는 Base URL과 이미지를 지원하는 모델이 필요합니다.",
+        body: "레이아웃 분석은 스캔한 PDF와 이미지를 텍스트로 변환하여 이미지를 읽지 못하는 Agent가 사용할 수 있게 합니다. MinerU를 선택하고 API 키를 입력한 다음(자동 저장됨) 연결 테스트를 누르십시오. 사용자 지정 서비스는 Base URL과 이미지를 지원하는 모델이 필요합니다.",
       },
       webSearch: {
         title: "웹 검색(선택)",
@@ -1715,26 +1719,42 @@ export const ko: TranslationDictionary = {
     decrease: "{setting}: 줄이기",
     increase: "{setting}: 늘리기",
     restoreDefaults: "기본값 복원",
-    restoreEditorTitle: "기본 설정을 복원하시겠습니까?",
+    restoreEditorTitle: "일반 및 편집기 기본 설정을 복원하시겠습니까?",
     restoreEditorMessage:
-      "편집기, 글꼴, 터미널, Git 설정이 기본값으로 돌아갑니다. 언어, 테마, Agent, 번역, 단축키는 바뀌지 않습니다.",
+      "글꼴, 표시, 편집, 미니맵 설정이 기본값으로 돌아갑니다. 언어, 테마, 쓰기 검사와 다른 분류는 바뀌지 않습니다.",
+    restoreTerminalTitle: "터미널 기본 설정을 복원하시겠습니까?",
+    restoreTerminalMessage: "터미널 글꼴, 글자 크기, 줄 높이, 셸이 기본값으로 돌아갑니다.",
+    restoreGitTitle: "Git 기본 설정을 복원하시겠습니까?",
+    restoreGitMessage:
+      "원격 업데이트 자동 확인과 자동 백업이 기본값으로 돌아갑니다. GitHub 로그인과 R2/S3 백업은 바뀌지 않습니다.",
     restoreAgentTitle: "Agent 기본 설정을 복원하시겠습니까?",
     restoreAgentMessage:
       "모델, 권한 모드, 응답 선호 사항이 기본값으로 돌아갑니다. 저장된 API 키는 유지됩니다.",
+    navGroups: {
+      preferences: "환경설정",
+      research: "연구",
+      ai: "AI",
+      system: "시스템",
+    },
     categories: {
       general: "일반 및 편집기",
-      generalDesc: "언어, 모양, 글꼴, 편집",
-      editor: "편집기",
+      generalDesc: "언어, 테마, 글꼴, 편집, 쓰기 검사",
+      library: "문헌 라이브러리",
+      libraryDesc: "의미로 문헌 검색",
       translation: "번역",
       translationDesc: "PDF 번역에 사용할 서비스와 언어",
-      terminalGit: "터미널 및 Git",
-      terminalGitDesc: "터미널, GitHub 로그인, 동기화, 백업",
       agent: "Agent",
-      agentDesc: "모델, 권한, 응답 선호 사항",
+      agentDesc: "모델, 권한, 응답 선호 사항, 레이아웃 분석",
       skills: "Skills",
       skillsDesc: "Agent가 사용할 Skill 가져오기 및 관리",
+      terminal: "터미널",
+      terminalDesc: "글꼴, 줄 높이, 셸",
+      sync: "동기화 및 백업",
+      syncDesc: "Git, GitHub, R2/S3 백업",
+      shortcuts: "키보드 단축키",
+      shortcutsDesc: "단축키 보기 및 변경",
       updates: "소프트웨어 업데이트",
-      updatesDesc: "버전 및 업데이트",
+      updatesDesc: "현재 버전 및 자동 업데이트",
     },
     keywords: {
       semantic: "의미 검색 임베딩 벡터 semantic search embedding vector OpenAI Ollama",
@@ -1772,7 +1792,6 @@ export const ko: TranslationDictionary = {
       serif: "명조",
       monospace: "고정폭",
       loading: "시스템 글꼴을 불러오는 중…",
-      loaded: "설치된 글꼴 {count}개를 찾았습니다",
       unavailable:
         "설치된 글꼴 목록은 데스크톱 앱에서 표시됩니다. 여기서는 프리셋을 선택할 수 있습니다.",
       error: "설치된 글꼴을 불러오지 못했습니다. 프리셋은 계속 사용할 수 있습니다.",
@@ -1780,7 +1799,7 @@ export const ko: TranslationDictionary = {
     display: {
       title: "표시",
       fontSize: "글꼴 크기",
-      fontSizeDesc: "편집기 글자 크기(픽셀)입니다.",
+      fontSizeDesc: "편집 영역의 글자 크기(픽셀)입니다.",
       lineHeight: "줄 높이",
       lineHeightDesc: "글꼴 크기에 대한 배수입니다.",
       lineNumbers: "줄 번호",
@@ -1816,15 +1835,14 @@ export const ko: TranslationDictionary = {
       enableDesc: "편집기 옆에 문서 전체의 개요를 표시합니다.",
       side: "위치",
       showSlider: "슬라이더 표시",
-      renderCharacters: "문자 그리기",
-      renderCharactersDesc: "색상 블록 대신 실제 문자를 그립니다.",
+      renderCharacters: "문자 표시",
+      renderCharactersDesc: "색상 블록 대신 문자 윤곽을 표시합니다.",
       scale: "배율",
     },
     terminalSection: {
       title: "터미널",
       fontFamily: "글꼴",
-      fontFamilyDesc:
-        "편집기 글꼴과 따로 설정합니다. 고정폭 글꼴을 사용하세요. 가변폭 글꼴에서는 터미널 출력의 정렬이 어긋납니다.",
+      fontFamilyDesc: "고정폭 글꼴을 선택하십시오. 그렇지 않으면 터미널 출력의 정렬이 어긋납니다.",
       fontAuto: "자동 고정폭(권장)",
       fontSystemMono: "시스템 고정폭",
       fontSize: "글꼴 크기",
@@ -1848,7 +1866,7 @@ export const ko: TranslationDictionary = {
       lastBackupNever: "이번 세션에서는 아직 백업하지 않았습니다.",
       syncProject: "현재 프로젝트",
       syncHint:
-        "업데이트 확인은 원격 커밋 정보만 내려받습니다. 가져오기를 해야 해당 커밋이 로컬 파일에 적용됩니다.",
+        "‘원격 업데이트 확인’은 원격 커밋 정보만 내려받습니다. ‘업데이트 가져오기’를 해야 해당 커밋이 로컬 파일에 적용됩니다.",
       fetchNow: "원격 업데이트 확인",
       pullNow: "업데이트 가져오기",
       syncBusy: "처리 중…",
@@ -1923,12 +1941,14 @@ export const ko: TranslationDictionary = {
       installed: "업데이트를 설치했습니다. Glossa를 다시 시작하면 적용됩니다.",
       installedVersion: "버전 {version} 설치 완료. Glossa를 다시 시작하면 적용됩니다.",
       restart: "지금 다시 시작",
+      later: "나중에",
       saveFirst: "설치하기 전에 작업을 저장하세요.",
       automatic: "자동 업데이트",
       automaticDesc:
         "시작할 때와 6시간마다 업데이트를 확인하고 다운로드합니다. 설치하기 전에는 항상 확인을 요청합니다.",
       notes: "릴리스 노트",
-      unavailable: "이 빌드에서는 업데이트를 사용할 수 없습니다.",
+      unavailable:
+        "이 빌드에서는 앱 내 업데이트를 사용할 수 없습니다. 릴리스 페이지에서 새 버전을 내려받으십시오.",
       desktopOnly: "업데이트는 데스크톱 앱에서 사용할 수 있습니다.",
       loading: "버전을 확인하는 중…",
       failed: "업데이트하지 못했습니다: {error}",

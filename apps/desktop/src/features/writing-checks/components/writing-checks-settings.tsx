@@ -2,6 +2,7 @@
 
 import { XIcon } from "@phosphor-icons/react";
 import { useEffect, useId, useState } from "react";
+import { SettingsSection } from "@/components/ui/settings-section";
 import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/features/i18n";
 import {
@@ -31,12 +32,7 @@ export function WritingChecksSettings() {
   };
 
   return (
-    <section
-      aria-label={t("writing.title")}
-      className="mb-5 rounded-lg border border-border bg-background p-5 shadow-sm"
-    >
-      <h3 className="text-sm font-semibold">{t("writing.title")}</h3>
-      <p className="mb-4 mt-1 text-xs leading-relaxed text-muted">{t("writing.description")}</p>
+    <SettingsSection title={t("writing.title")} description={t("writing.description")}>
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <label htmlFor={`${id}-spelling`} className="text-sm">
@@ -109,6 +105,6 @@ export function WritingChecksSettings() {
           </div>
         )}
       </div>
-    </section>
+    </SettingsSection>
   );
 }

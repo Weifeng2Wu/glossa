@@ -68,10 +68,7 @@ export function AcademicAgentSettings({
     "grid grid-cols-1 items-center gap-3 text-sm sm:grid-cols-[minmax(0,1fr)_16rem]";
   const selectClass = "settings-control settings-select";
   return (
-    <section
-      className="space-y-4 rounded-lg border border-border bg-background p-5 shadow-sm"
-      aria-label={heading}
-    >
+    <section className="settings-card space-y-4" aria-label={heading}>
       <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
         <h3 className="text-sm font-semibold">{heading}</h3>
       </div>

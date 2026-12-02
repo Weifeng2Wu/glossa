@@ -189,10 +189,7 @@ test("automatic update preference survives a database restart", async (context) 
   database.request({ type: "settings_write", entries: [["glossa-auto-update-v1", "true"]] });
   const reopened = new AppDatabase(filename);
   try {
-    assert.equal(
-      reopened.request({ type: "bootstrap" }).settings["glossa-auto-update-v1"],
-      "true",
-    );
+    assert.equal(reopened.request({ type: "bootstrap" }).settings["glossa-auto-update-v1"], "true");
   } finally {
     reopened.close();
   }
@@ -386,6 +383,27 @@ test("SQLite credentials survive restarts, overwrite per account, and stay outsi
   } finally {
     reopened.close();
   }
+});
+
+test("credentials can be deleted per account without touching others", async (context) => {
+  const { database } = await fixture(context);
+  const removed = "a".repeat(64);
+  const kept = "b".repeat(64);
+  database.request({ type: "credential_write", account: removed, apiKey: "removed-key" });
+  database.request({ type: "credential_write", account: kept, apiKey: "kept-key" });
+  assert.deepEqual(database.request({ type: "credential_delete", account: removed }), { ok: true });
+  assert.deepEqual(database.request({ type: "credential_read", account: removed }), {
+    value: null,
+  });
+  assert.deepEqual(database.request({ type: "credential_read", account: kept }), {
+    value: "kept-key",
+  });
+  // Deleting a missing credential is a no-op, and accounts stay validated.
+  assert.deepEqual(database.request({ type: "credential_delete", account: removed }), { ok: true });
+  assert.throws(
+    () => database.request({ type: "credential_delete", account: "../outside" }),
+    /Invalid credential account/,
+  );
 });
 
 test("version 1 databases gain the credential table without losing existing data", async (context) => {

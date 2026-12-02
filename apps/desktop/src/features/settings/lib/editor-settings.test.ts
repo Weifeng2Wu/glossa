@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_EDITOR_SETTINGS,
   DEFAULT_MINIMAP_SETTINGS,
+  defaultSettingsFor,
   GIT_AUTO_BACKUP_INTERVALS,
 } from "@/features/settings/lib/editor-settings";
 
@@ -55,5 +56,16 @@ describe("DEFAULT_EDITOR_SETTINGS", () => {
   it("has terminal font defaults", () => {
     expect(DEFAULT_EDITOR_SETTINGS.terminalFontSize).toBe(13);
     expect(DEFAULT_EDITOR_SETTINGS.terminalLineHeight).toBe(1.4);
+  });
+
+  it("splits defaults by page so restoring one page leaves the others alone", () => {
+    const editor = defaultSettingsFor("editor");
+    const terminal = defaultSettingsFor("terminal");
+    const git = defaultSettingsFor("git");
+    expect(editor).toMatchObject({ fontSize: 14, vimMode: false });
+    expect(Object.keys(editor).some((key) => /^(git|terminal)/.test(key))).toBe(false);
+    expect(Object.keys(terminal).every((key) => key.startsWith("terminal"))).toBe(true);
+    expect(git).toMatchObject({ gitAutoBackupEnabled: false, gitAutoFetchEnabled: true });
+    expect({ ...editor, ...terminal, ...git }).toEqual(DEFAULT_EDITOR_SETTINGS);
   });
 });

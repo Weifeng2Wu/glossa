@@ -43,6 +43,30 @@ describe("automatic translation probes", () => {
     ).toHaveLength(0);
     for (const config of configs) expect(readTranslationHealth(config).status).toBe("unconfigured");
   });
+  it("only runs local checks for channels that may not receive the sample", async () => {
+    const missing = selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, "llm");
+    const configured = { ...missing, baseUrl: "https://models.example/v1", model: "translator" };
+    mock.invoke.mockImplementation(async (command: string) =>
+      command === "agent_api_key_read" ? "test-only-credential" : "你好",
+    );
+    await probeTranslationChannels(
+      [missing],
+      new AbortController().signal,
+      () => true,
+      () => false,
+    );
+    expect(readTranslationHealth(missing).status).toBe("unconfigured");
+    await probeTranslationChannels(
+      [configured],
+      new AbortController().signal,
+      () => true,
+      () => false,
+    );
+    expect(readTranslationHealth(configured).status).toBe("idle");
+    expect(
+      mock.invoke.mock.calls.filter(([command]) => command === "translation_request"),
+    ).toHaveLength(0);
+  });
   it("tests configured official services using only settings and a short sample, never passing the key in translation IPC", async () => {
     const config = selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, "google");
     mock.invoke.mockImplementation(async (command: string) =>

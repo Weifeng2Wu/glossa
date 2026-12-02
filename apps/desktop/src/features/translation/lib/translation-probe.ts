@@ -23,6 +23,7 @@ async function probeChannel(
   config: TranslationConfig,
   signal: AbortSignal,
   isCurrent: (config: TranslationConfig) => boolean,
+  send: (config: TranslationConfig) => boolean,
 ) {
   if (signal.aborted || !isCurrent(config)) return;
   const finish = beginTranslationHealth(config);
@@ -44,6 +45,11 @@ async function probeChannel(
         return;
       }
     }
+    // Configured, but sending the sample is not allowed (e.g. a billed channel).
+    if (!send(config)) {
+      finish("idle");
+      return;
+    }
     // Yield once so a StrictMode cleanup or configuration edit can stop dispatch.
     await Promise.resolve();
     if (signal.aborted || !finish.isCurrent() || !isCurrent(config)) return;
@@ -63,13 +69,15 @@ export async function probeTranslationChannels(
   configs: readonly TranslationConfig[],
   signal: AbortSignal,
   isCurrent: (config: TranslationConfig) => boolean = () => true,
+  /** Whether a configured channel may receive the sample; otherwise only local checks run. */
+  send: (config: TranslationConfig) => boolean = () => true,
 ) {
   const queue = [...configs];
   const worker = async () => {
     while (!signal.aborted) {
       const config = queue.shift();
       if (!config) return;
-      await probeChannel(config, signal, isCurrent);
+      await probeChannel(config, signal, isCurrent, send);
     }
   };
   await Promise.all(Array.from({ length: Math.min(2, queue.length) }, worker));

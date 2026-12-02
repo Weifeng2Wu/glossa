@@ -1,6 +1,6 @@
 {
   "name": "glossa",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "private": true,
   "description": "AI-native LaTeX editor - Tauri desktop application",
   "author": "Glossa",

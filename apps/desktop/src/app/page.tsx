@@ -119,18 +119,21 @@ import {
 } from "@/features/settings";
 import { TerminalPanel } from "@/features/terminal/components/terminal-panel";
 import {
-  ActivityRail,
   CommandPalette,
   type CompileState,
+  DocumentStatus,
   type PaletteCommand,
   type PaletteMode,
+  PanelToggles,
   ProjectSwitcher,
+  RepositoryStatus,
+  SidebarTabs,
+  SidebarToggle,
   type SidebarView,
   type StartAction,
   StartPage,
-  StatusBar,
+  WelcomePage,
 } from "@/features/workbench";
-import { RecentProjects } from "@/features/workspace/components/recent-projects";
 import { FileSidebarPanel } from "@/features/workspace/components/sidebar-file-panel";
 import { projectsErrorKey, useProjectsRoot } from "@/features/workspace/lib/projects-root";
 import { useRecentProjects } from "@/features/workspace/lib/recent-projects";
@@ -1346,7 +1349,7 @@ export default function EditorPage() {
   const panelTransition = prefersReducedMotion ? INSTANT_TRANSITION : PANEL_SPRING;
   const settingsOpen = Boolean(settingsTab) || (touring && quickStart.step >= 4);
   return (
-    <div className="flex h-dvh flex-col">
+    <div className="flex h-dvh flex-col bg-surface">
       <ExitSyncDialog controller={exitSync} />
       {externalAgent.confirmationAgent !== "builtin" && (
         <AcpConnectionDialog
@@ -1360,11 +1363,18 @@ export default function EditorPage() {
 
       <header
         data-workspace-shell
-        className="grid h-11 flex-shrink-0 grid-cols-[1fr_minmax(0,24rem)_1fr] items-center gap-4 border-b border-border px-3"
+        className="grid h-12 flex-shrink-0 grid-cols-[1fr_minmax(0,28rem)_1fr] items-center gap-4 px-3"
       >
         <div className="flex min-w-0 items-center gap-2">
+          <SidebarToggle
+            toggle={{
+              active: showSidebar,
+              keys: keys("sidebar"),
+              onToggle: () => setShowSidebar((shown) => !shown),
+            }}
+          />
           <Logo size="small" className="h-6 w-auto flex-shrink-0 select-none" />
-          <span aria-hidden="true" className="text-border">
+          <span aria-hidden="true" className="text-border-dark">
             /
           </span>
           <ProjectSwitcher
@@ -1386,15 +1396,26 @@ export default function EditorPage() {
           />
         </div>
 
-        <button
-          type="button"
-          onClick={() => setPalette("open")}
-          className="flex h-7 min-w-0 items-center gap-2 rounded-md border border-border bg-surface px-2.5 text-xs text-muted transition-colors duration-150 hover:border-border-dark hover:text-foreground"
-        >
-          <MagnifyingGlassIcon className="size-3.5 flex-shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate text-left">{t("workbench.paletteTrigger")}</span>
-          <kbd className="kbd-quiet flex-shrink-0">{keys("quickOpen")}</kbd>
-        </button>
+        {/* The open document's name; it doubles as the way into quick open and commands. */}
+        <Tooltip label={t("workbench.paletteTrigger")} keys={keys("quickOpen")}>
+          <button
+            type="button"
+            onClick={() => setPalette("open")}
+            className="group mx-auto flex h-8 min-w-0 max-w-full items-center gap-2 rounded-md px-3 text-[13px] transition-colors duration-150 hover:bg-surface-secondary"
+          >
+            <MagnifyingGlassIcon
+              className="size-3.5 flex-shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
+              aria-hidden="true"
+            />
+            {selectedFile ? (
+              <span className="min-w-0 truncate font-medium text-foreground">
+                {pathSync.basename(selectedFile)}
+              </span>
+            ) : (
+              <span className="min-w-0 truncate text-muted">{t("workbench.paletteTrigger")}</span>
+            )}
+          </button>
+        </Tooltip>
 
         <div className="flex items-center justify-end gap-2">
           {projectPath && (
@@ -1425,35 +1446,29 @@ export default function EditorPage() {
               </Tooltip>
             </>
           )}
+          {projectPath && <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />}
+          <PanelToggles
+            graph={{ active: showGraph, onToggle: () => setShowGraph((shown) => !shown) }}
+            terminal={{
+              active: showTerminal,
+              keys: keys("terminal"),
+              onToggle: () => setShowTerminal((shown) => !shown),
+            }}
+            agent={{
+              active: showAgent,
+              keys: keys("agent"),
+              onToggle: () => setShowAgent((shown) => !shown),
+            }}
+            settings={{
+              active: Boolean(settingsTab),
+              keys: keys("settings"),
+              onToggle: () => setSettingsTab("general"),
+            }}
+          />
         </div>
       </header>
 
-      <main data-workspace-shell className="relative flex min-h-0 flex-1 overflow-hidden">
-        <ActivityRail
-          view={showSidebar ? sidebarTab : null}
-          onSelect={(view) =>
-            showSidebar && view === sidebarTab ? setShowSidebar(false) : showSidebarTab(view)
-          }
-          keys={{ search: keys("search"), library: keys("library"), git: keys("git") }}
-          gitChanges={daemon.gitStatus?.changes.length ?? 0}
-          graph={{ active: showGraph, onToggle: () => setShowGraph((shown) => !shown) }}
-          terminal={{
-            active: showTerminal,
-            keys: keys("terminal"),
-            onToggle: () => setShowTerminal((shown) => !shown),
-          }}
-          agent={{
-            active: showAgent,
-            keys: keys("agent"),
-            onToggle: () => setShowAgent((shown) => !shown),
-          }}
-          settings={{
-            active: Boolean(settingsTab),
-            keys: keys("settings"),
-            onToggle: () => setSettingsTab("general"),
-          }}
-          reducedMotion={Boolean(prefersReducedMotion)}
-        />
+      <main data-workspace-shell className="relative flex min-h-0 flex-1 overflow-hidden px-2 pb-2">
         <AnimatePresence mode="wait">
           {showSidebar && (
             <motion.div
@@ -1469,8 +1484,17 @@ export default function EditorPage() {
                   width:
                     resize.resizing === "sidebar" ? "var(--sidebar-width)" : resize.sidebarWidth,
                 }}
-                className="flex flex-shrink-0 flex-col overflow-hidden border-r border-border"
+                className="@container flex flex-shrink-0 flex-col overflow-hidden"
               >
+                <div className="flex-shrink-0 px-1 pb-2">
+                  <SidebarTabs
+                    view={sidebarTab}
+                    onSelect={showSidebarTab}
+                    keys={{ search: keys("search"), library: keys("library"), git: keys("git") }}
+                    gitChanges={daemon.gitStatus?.changes.length ?? 0}
+                    reducedMotion={Boolean(prefersReducedMotion)}
+                  />
+                </div>
                 {sidebarTab === "files" && (
                   <FileSidebarPanel
                     projectPath={projectPath}
@@ -1581,13 +1605,34 @@ export default function EditorPage() {
                     onOpenFile={(path) => void openFile(path)}
                   />
                 </div>
+                <div className="mt-auto flex-shrink-0">
+                  <RepositoryStatus
+                    git={
+                      daemon.gitStatus?.isRepo
+                        ? {
+                            branch: daemon.gitStatus.branch,
+                            ahead: daemon.gitStatus.ahead,
+                            behind: daemon.gitStatus.behind,
+                            changes: daemon.gitStatus.changes.length,
+                          }
+                        : null
+                    }
+                    backup={
+                      settings.gitAutoBackupEnabled
+                        ? { running: backup.running, lastBackupAt: backup.lastBackupAt }
+                        : null
+                    }
+                    onOpenGit={() => showSidebarTab("git")}
+                  />
+                </div>
               </aside>
               <ResizeHandle panel="sidebar" resize={resize} />
             </motion.div>
           )}
         </AnimatePresence>
 
-        <div className="flex w-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {/* The paper: the document sits on its own sheet above the desk. */}
+        <div className="flex w-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background shadow-sm">
           {reviewPending && (
             <div className="flex items-center justify-end border-b border-border px-3 py-1">
               <button
@@ -1628,26 +1673,15 @@ export default function EditorPage() {
                   onOpenPaper={(paper) => paper.file && void openFile(paper.file)}
                 />
               ) : (
-                <div className="motion-rise flex flex-col items-center px-6 text-center">
-                  <Logo size="large" className="mb-4 h-20 w-auto" />
-                  <p className="font-reading mb-8 max-w-sm text-base leading-relaxed text-muted">
-                    {t("workbench.welcome")}
-                  </p>
-                  <button
-                    type="button"
-                    data-tour="workspace"
-                    onClick={() => void openFolder()}
-                    className="btn btn-primary"
-                  >
-                    {t("workbench.project.openFolder")}
-                  </button>
-                  <RecentProjects
-                    projects={recentProjects.projects}
-                    onSelect={(path) => void changeWorkspace(path)}
-                    onRemove={recentProjects.removeProject}
-                    onClearAll={recentProjects.clearAll}
-                  />
-                </div>
+                <WelcomePage
+                  openKeys={keys("openProject")}
+                  recent={recentProjects.projects}
+                  onOpenFolder={() => void openFolder()}
+                  onNewProject={() => setNewProjectDialog(true)}
+                  onSelectRecent={(path) => void changeWorkspace(path)}
+                  onRemoveRecent={recentProjects.removeProject}
+                  onClearRecent={recentProjects.clearAll}
+                />
               )}
             </div>
           )}
@@ -1668,6 +1702,23 @@ export default function EditorPage() {
             prefersReducedMotion={Boolean(prefersReducedMotion)}
             onClose={() => setShowTerminal(false)}
           />
+          {projectPath && (
+            <DocumentStatus
+              compile={compileState}
+              document={activeDocument && documentStats ? documentStats : null}
+              progress={writingProgress}
+              onOpenProgress={() => setManuscriptTab("progress")}
+              onOpenChecks={manuscriptPath ? () => setManuscriptTab("checks") : undefined}
+              unsaved={editor.unsaved}
+              onOpenOutline={() => showSidebarTab("outline")}
+              onOpenCitations={() =>
+                activeDocument && documentStats?.firstMissing
+                  ? setGoTo({ path: activeDocument.path, line: documentStats.firstMissing })
+                  : showSidebarTab("library")
+              }
+              onCompile={() => void compileProject()}
+            />
+          )}
         </div>
 
         <AnimatePresence>
@@ -1684,7 +1735,7 @@ export default function EditorPage() {
               }}
               exit={{ opacity: 0, width: 0 }}
               transition={panelTransition}
-              className="flex flex-shrink-0 overflow-hidden bg-background"
+              className="flex flex-shrink-0 overflow-hidden"
             >
               <ResizeHandle panel="right" resize={resize} />
               <aside
@@ -1694,7 +1745,7 @@ export default function EditorPage() {
                       ? "var(--right-panel-width)"
                       : resize.rightPanelWidth,
                 }}
-                className="flex flex-shrink-0 flex-col overflow-hidden border-l border-border"
+                className="flex flex-shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-background shadow-sm"
               >
                 {agentSelection.ready && agentSelection.selected !== "builtin" ? (
                   <ExternalAgentPanel
@@ -1734,38 +1785,6 @@ export default function EditorPage() {
           </div>
         )}
       </main>
-
-      <StatusBar
-        git={
-          daemon.gitStatus?.isRepo
-            ? {
-                branch: daemon.gitStatus.branch,
-                ahead: daemon.gitStatus.ahead,
-                behind: daemon.gitStatus.behind,
-                changes: daemon.gitStatus.changes.length,
-              }
-            : null
-        }
-        backup={
-          settings.gitAutoBackupEnabled
-            ? { running: backup.running, lastBackupAt: backup.lastBackupAt }
-            : null
-        }
-        compile={compileState}
-        document={activeDocument && documentStats ? documentStats : null}
-        progress={writingProgress}
-        onOpenProgress={() => setManuscriptTab("progress")}
-        onOpenChecks={manuscriptPath ? () => setManuscriptTab("checks") : undefined}
-        unsaved={editor.unsaved}
-        onOpenGit={() => showSidebarTab("git")}
-        onOpenOutline={() => showSidebarTab("outline")}
-        onOpenCitations={() =>
-          activeDocument && documentStats?.firstMissing
-            ? setGoTo({ path: activeDocument.path, line: documentStats.firstMissing })
-            : showSidebarTab("library")
-        }
-        onCompile={() => void compileProject()}
-      />
 
       {palette && (
         <CommandPalette

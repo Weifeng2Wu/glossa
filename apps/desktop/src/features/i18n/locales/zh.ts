@@ -369,6 +369,10 @@ export const zh: TranslationDictionary = {
   },
   workbench: {
     welcome: "在一处完成文献阅读、批注与论文写作。",
+    welcomeActions: {
+      openDesc: "选择一个已有的论文文件夹",
+      newDesc: "在项目文件夹中新建一个",
+    },
     rail: "视图",
     views: {
       files: "文件",
@@ -487,6 +491,7 @@ export const zh: TranslationDictionary = {
       references: "文献库中有 {count} 篇文献",
       actions: "开始",
       queue: "待读",
+      queueCount: "{count} 篇待读",
       queueEmpty: "标记为“未读”或“在读”的文献会出现在这里。",
       dropHint: "把 PDF 拖到窗口任意位置，即可加入文献库。",
       openMain: "继续写作 {file}",

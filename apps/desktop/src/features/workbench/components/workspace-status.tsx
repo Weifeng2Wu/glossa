@@ -17,26 +17,9 @@ import { useI18n } from "@/features/i18n";
 
 export type CompileState = "idle" | "compiling" | "ok" | "failed";
 
-type Props = {
-  git: { branch: string; ahead: number; behind: number; changes: number } | null;
-  /** Automatic backup, when it is enabled. */
-  backup: { running: boolean; lastBackupAt: number | null } | null;
-  compile: CompileState;
-  /** The text document being written. */
-  document: { words: number | null; citations: number; missing: number } | null;
-  /** Words written today and the goal, for the manuscript being written. */
-  progress?: { written: number; goal?: number; words: number } | null;
-  unsaved: boolean;
-  onOpenGit: () => void;
-  onOpenProgress?: () => void;
-  /** Opens the pre-submission checks; shown while a manuscript is open. */
-  onOpenChecks?: () => void;
-  onOpenOutline: () => void;
-  /** Shows where the citations are: the library, or the first missing one. */
-  onOpenCitations: () => void;
-  onCompile: () => void;
-};
+const icon = "size-3.5 flex-shrink-0";
 
+/** One piece of status; a button when it opens the matching view. */
 function Segment({
   hint,
   onClick,
@@ -48,7 +31,7 @@ function Segment({
   tone?: string;
   children: ReactNode;
 }) {
-  const className = `flex h-6 items-center gap-1 px-2 transition-colors duration-150 ${tone}`;
+  const className = `flex h-6 min-w-0 items-center gap-1 rounded-md px-1.5 transition-colors duration-150 ${tone}`;
   return (
     <Tooltip label={hint} side="top">
       {onClick ? (
@@ -67,70 +50,95 @@ function Segment({
   );
 }
 
-/** The bottom bar: repository state on the left, the document being written on the right. */
-export function StatusBar({
+/** Branch, sync and backup state, at the foot of the sidebar. */
+export function RepositoryStatus({
   git,
   backup,
-  compile,
-  document,
-  progress,
-  unsaved,
   onOpenGit,
-  onOpenProgress,
-  onOpenChecks,
-  onOpenOutline,
-  onOpenCitations,
-  onCompile,
-}: Props) {
+}: {
+  git: { branch: string; ahead: number; behind: number; changes: number } | null;
+  /** Automatic backup, when it is enabled. */
+  backup: { running: boolean; lastBackupAt: number | null } | null;
+  onOpenGit: () => void;
+}) {
   const { t, locale } = useI18n();
-  const cursor = useSyncExternalStore(subscribeCursor, cursorSnapshot, () => null);
-  const number = new Intl.NumberFormat(locale);
-  const icon = "size-3.5 flex-shrink-0";
   const backedUp = backup?.lastBackupAt
     ? new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(
         backup.lastBackupAt,
       )
     : null;
-
+  if (!git && !(backup && (backup.running || backedUp))) return null;
   return (
-    <footer
-      data-workspace-shell
-      className="flex h-6 flex-shrink-0 items-center justify-between border-t border-border bg-surface text-[11px] text-muted"
-    >
-      <div className="flex min-w-0 items-center">
-        {git && (
-          <Segment hint={t("workbench.status.openGit")} onClick={onOpenGit}>
-            <GitBranchIcon className={icon} aria-hidden="true" />
-            <span className="max-w-40 truncate font-mono">{git.branch}</span>
-            {git.ahead > 0 && (
-              <span className="flex items-center">
-                <ArrowUpIcon className="size-3" aria-hidden="true" />
-                {git.ahead}
-              </span>
-            )}
-            {git.behind > 0 && (
-              <span className="flex items-center">
-                <ArrowDownIcon className="size-3" aria-hidden="true" />
-                {git.behind}
-              </span>
-            )}
-            {git.changes > 0 && (
-              <span>{t("workbench.status.changes", { count: git.changes })}</span>
-            )}
-          </Segment>
-        )}
-        {backup && (backup.running || backedUp) && (
-          <Segment hint={t("workbench.status.backupHint")}>
-            {backup.running ? (
-              <CircleNotchIcon className={`${icon} animate-spin`} aria-hidden="true" />
-            ) : (
-              <CloudCheckIcon className={icon} aria-hidden="true" />
-            )}
+    <div className="flex min-w-0 flex-wrap items-center gap-0.5 px-2 py-1.5 text-[11px] text-muted">
+      {git && (
+        <Segment hint={t("workbench.status.openGit")} onClick={onOpenGit}>
+          <GitBranchIcon className={icon} aria-hidden="true" />
+          <span className="max-w-32 truncate font-mono">{git.branch}</span>
+          {git.ahead > 0 && (
+            <span className="flex items-center">
+              <ArrowUpIcon className="size-3" aria-hidden="true" />
+              {git.ahead}
+            </span>
+          )}
+          {git.behind > 0 && (
+            <span className="flex items-center">
+              <ArrowDownIcon className="size-3" aria-hidden="true" />
+              {git.behind}
+            </span>
+          )}
+          {git.changes > 0 && <span>{t("workbench.status.changes", { count: git.changes })}</span>}
+        </Segment>
+      )}
+      {backup && (backup.running || backedUp) && (
+        <Segment hint={t("workbench.status.backupHint")}>
+          {backup.running ? (
+            <CircleNotchIcon className={`${icon} animate-spin`} aria-hidden="true" />
+          ) : (
+            <CloudCheckIcon className={icon} aria-hidden="true" />
+          )}
+          <span className="truncate">
             {backup.running
               ? t("workbench.status.backingUp")
               : t("workbench.status.backedUp", { time: backedUp ?? "" })}
-          </Segment>
-        )}
+          </span>
+        </Segment>
+      )}
+    </div>
+  );
+}
+
+/** The document being written: compile result, citations, progress, words and cursor. */
+export function DocumentStatus({
+  compile,
+  document,
+  progress,
+  unsaved,
+  onOpenProgress,
+  onOpenChecks,
+  onOpenOutline,
+  onOpenCitations,
+  onCompile,
+}: {
+  compile: CompileState;
+  document: { words: number | null; citations: number; missing: number } | null;
+  /** Words written today and the goal, for the manuscript being written. */
+  progress?: { written: number; goal?: number; words: number } | null;
+  unsaved: boolean;
+  onOpenProgress?: () => void;
+  /** Opens the pre-submission checks; shown while a manuscript is open. */
+  onOpenChecks?: () => void;
+  onOpenOutline: () => void;
+  /** Shows where the citations are: the library, or the first missing one. */
+  onOpenCitations: () => void;
+  onCompile: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const cursor = useSyncExternalStore(subscribeCursor, cursorSnapshot, () => null);
+  const number = new Intl.NumberFormat(locale);
+  if (!document && compile === "idle") return null;
+  return (
+    <div className="flex h-8 flex-shrink-0 items-center justify-between gap-2 px-2 text-[11px] text-muted">
+      <div className="flex min-w-0 items-center">
         {compile !== "idle" && (
           <Segment
             hint={t("workbench.compile")}
@@ -154,7 +162,7 @@ export function StatusBar({
           </Segment>
         )}
       </div>
-      <div className="flex flex-shrink-0 items-center">
+      <div className="flex min-w-0 items-center">
         {document && document.missing > 0 && (
           <Segment
             hint={t("workbench.status.missingHint")}
@@ -209,11 +217,11 @@ export function StatusBar({
           </Segment>
         )}
         {document && (
-          <span className="flex h-6 items-center px-2" aria-live="polite">
+          <span className="flex h-6 items-center px-1.5" aria-live="polite">
             {t(unsaved ? "workbench.status.saving" : "workbench.status.saved")}
           </span>
         )}
       </div>
-    </footer>
+    </div>
   );
 }

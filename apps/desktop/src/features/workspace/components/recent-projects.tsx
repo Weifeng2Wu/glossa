@@ -28,9 +28,9 @@ export function RecentProjects({
   }
 
   return (
-    <div className="mt-8 w-full max-w-md">
-      <div className="mb-2 flex items-center justify-between px-1">
-        <h3 className="section-label">{t("recentProjects.title")}</h3>
+    <section className="mt-10 w-full space-y-3 text-left">
+      <div className="flex items-center justify-between px-1">
+        <h3 className="text-[13px] font-semibold text-foreground">{t("recentProjects.title")}</h3>
         <button
           type="button"
           onClick={() => setPending({ kind: "clear" })}
@@ -39,19 +39,21 @@ export function RecentProjects({
           {t("recentProjects.clearAll")}
         </button>
       </div>
-      <ul className="overflow-hidden rounded-lg border border-border bg-background">
+      <ul className="settings-group">
         {projects.map((project, index) => (
           <li
             key={project.path}
-            className="list-row motion-stagger group flex items-center border-border border-b last:border-b-0"
+            className="motion-stagger group flex items-center transition-colors duration-150 hover:bg-surface-secondary"
             style={{ "--i": index } as React.CSSProperties}
           >
             <button
               type="button"
               onClick={() => onSelect(project.path)}
-              className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left"
+              className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 pr-2 text-left"
             >
-              <FolderIcon className="size-4 shrink-0 text-muted" aria-hidden />
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-muted">
+                <FolderIcon className="size-4" aria-hidden />
+              </span>
               <span className="min-w-0 flex-1">
                 <span className="font-reading block truncate text-[14px]">{project.name}</span>
                 <span
@@ -69,7 +71,7 @@ export function RecentProjects({
               <button
                 type="button"
                 onClick={() => setPending({ kind: "remove", project })}
-                className="mr-1 rounded p-1.5 text-muted opacity-0 transition-[color,opacity] hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+                className="mr-2 rounded-md p-1.5 text-muted opacity-0 transition-[color,opacity] hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
                 aria-label={t("recentProjects.remove")}
               >
                 <XIcon className="size-3.5" aria-hidden />
@@ -98,6 +100,6 @@ export function RecentProjects({
           onCancel={() => setPending(null)}
         />
       )}
-    </div>
+    </section>
   );
 }

@@ -1,10 +1,16 @@
-export { ActivityRail, SIDEBAR_VIEWS, type SidebarView } from "./components/activity-rail";
 export {
   CommandPalette,
   type PaletteCommand,
   type PaletteHeading,
 } from "./components/command-palette";
 export { ProjectSwitcher } from "./components/project-switcher";
+export { PanelToggles, type ShellToggle, SidebarToggle } from "./components/shell-toggles";
+export { SIDEBAR_VIEWS, SidebarTabs, type SidebarView } from "./components/sidebar-tabs";
 export { type StartAction, StartPage } from "./components/start-page";
-export { type CompileState, StatusBar } from "./components/status-bar";
+export { WelcomePage } from "./components/welcome-page";
+export {
+  type CompileState,
+  DocumentStatus,
+  RepositoryStatus,
+} from "./components/workspace-status";
 export type { PaletteMode } from "./lib/palette";

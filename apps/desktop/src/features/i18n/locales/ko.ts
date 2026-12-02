@@ -388,6 +388,10 @@ export const ko: TranslationDictionary = {
   },
   workbench: {
     welcome: "문헌 읽기, 주석, 논문 작성을 한곳에서 합니다.",
+    welcomeActions: {
+      openDesc: "기존 논문 폴더를 선택합니다",
+      newDesc: "프로젝트 폴더에 새로 만듭니다",
+    },
     rail: "보기",
     views: {
       files: "파일",
@@ -506,6 +510,7 @@ export const ko: TranslationDictionary = {
       references: "문헌 라이브러리에 문헌 {count}개",
       actions: "시작",
       queue: "읽을 문헌",
+      queueCount: "읽을 문헌 {count}편",
       queueEmpty: "‘읽지 않음’ 또는 ‘읽는 중’으로 표시한 문헌이 여기에 표시됩니다.",
       dropHint: "PDF를 창 어디에나 놓으면 문헌 라이브러리에 추가됩니다.",
       openMain: "{file} 계속 작성",

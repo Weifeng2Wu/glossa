@@ -389,6 +389,10 @@ export const en = {
   },
   workbench: {
     welcome: "Read, annotate and write papers in one place.",
+    welcomeActions: {
+      openDesc: "Choose an existing paper folder",
+      newDesc: "Start one in your projects folder",
+    },
     rail: "Views",
     views: {
       files: "Files",
@@ -507,6 +511,7 @@ export const en = {
       references: "{count} references in the library",
       actions: "Start",
       queue: "To read",
+      queueCount: "{count} to read",
       queueEmpty: "Papers marked Unread or Reading appear here.",
       dropHint: "Drop PDFs anywhere in the window to add them to the library.",
       openMain: "Continue writing {file}",

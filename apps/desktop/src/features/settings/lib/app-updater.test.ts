@@ -79,10 +79,50 @@ describe("application updater", () => {
     expect(mocks.setItem).toHaveBeenCalledWith("glossa-auto-update-v1", "true");
     expect(update.install).not.toHaveBeenCalled();
     await updater.checkForUpdates(true);
-    expect(mocks.check).toHaveBeenCalledTimes(1);
+    expect(mocks.check).toHaveBeenCalledTimes(2);
+    expect(update.download).toHaveBeenCalledOnce();
+    expect(updater.getUpdateState().phase).toBe("downloaded");
     await updater.installUpdate();
     expect(update.install).toHaveBeenCalledOnce();
     expect(updater.getUpdateState().phase).toBe("installed");
+  });
+  it("replaces a downloaded update when a newer release appears", async () => {
+    const older = { ...release(), version: "0.1.6" };
+    const newer = { ...release(), version: "0.1.9" };
+    mocks.getItem.mockReturnValue("true");
+    mocks.check.mockResolvedValueOnce(older).mockResolvedValueOnce(newer);
+    const updater = await import("./app-updater");
+    await updater.initializeUpdates();
+    await updater.checkForUpdates(true);
+    expect(updater.getUpdateState()).toMatchObject({
+      phase: "downloaded",
+      release: { version: "0.1.6" },
+    });
+    await updater.checkForUpdates(true);
+    expect(older.close).toHaveBeenCalledOnce();
+    expect(newer.download).toHaveBeenCalledOnce();
+    expect(updater.getUpdateState()).toMatchObject({
+      phase: "downloaded",
+      release: { version: "0.1.9" },
+    });
+    await updater.installUpdate();
+    expect(older.install).not.toHaveBeenCalled();
+    expect(newer.install).toHaveBeenCalledOnce();
+  });
+  it("keeps a downloaded update when a recheck fails", async () => {
+    const update = release();
+    mocks.check.mockResolvedValueOnce(update).mockRejectedValueOnce(new Error("offline"));
+    const updater = await import("./app-updater");
+    await updater.initializeUpdates();
+    await updater.checkForUpdates();
+    await updater.downloadUpdate();
+    await updater.checkForUpdates();
+    expect(updater.getUpdateState()).toMatchObject({
+      phase: "downloaded",
+      error: "Error: offline",
+    });
+    await updater.installUpdate();
+    expect(update.install).toHaveBeenCalledOnce();
   });
   it("never installs a failed download or invalid signature and supports retry", async () => {
     const update = release();

@@ -87,19 +87,27 @@ export async function setAutomaticUpdates(automatic: boolean) {
 }
 
 export async function checkForUpdates(automatic = false) {
-  if (busy || !state.enabled || ["downloaded", "installed"].includes(state.phase)) return;
+  if (busy || !state.enabled || state.phase === "installed") return;
+  // A downloaded update stays installable while we look for a newer release, so
+  // a client that fetched an older version is not stuck on it until restart.
+  const downloaded = state.phase === "downloaded" ? pending : null;
   busy = true;
-  patch({ error: "", phase: "checking", release: null });
+  if (!downloaded) patch({ error: "", phase: "checking", release: null });
   try {
+    const update = await check({ timeout: 30_000 });
+    if (downloaded && (!update || update.version === downloaded.version)) {
+      await update?.close();
+      return;
+    }
     await pending?.close();
-    pending = null;
-    pending = await check({ timeout: 30_000 });
+    pending = update;
     patch({
-      release: pending ? { version: pending.version, body: pending.body } : null,
-      phase: pending ? "available" : "latest",
+      error: "",
+      release: update ? { version: update.version, body: update.body } : null,
+      phase: update ? "available" : "latest",
     });
   } catch (cause) {
-    patch({ error: String(cause), phase: "idle" });
+    patch({ error: String(cause), phase: downloaded ? "downloaded" : "idle" });
   } finally {
     busy = false;
   }

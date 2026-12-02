@@ -4,6 +4,13 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useI18n } from "@/features/i18n";
 import type { SelectionAttachment } from "@/types/editor-selection";
 import type { FileNode } from "@/types/files";
@@ -331,23 +338,31 @@ export function ExternalAgentPanel({
         directory={directory}
         accessory={
           agent.connected && agent.models ? (
-            <select
-              aria-label={t("agent.external.model")}
-              title={t("agent.external.model")}
-              className="settings-control h-8 max-w-[11rem] truncate px-2 py-0 text-xs"
+            <Select
               value={agent.models.current}
               disabled={agent.working || agent.changingModel}
-              onChange={(event) => void agent.selectModel(event.target.value)}
+              onValueChange={(model) => void agent.selectModel(model)}
             >
-              {!agent.models.options.some((option) => option.id === agent.models?.current) && (
-                <option value={agent.models.current}>{agent.models.current}</option>
-              )}
-              {agent.models.options.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                aria-label={t("agent.external.model")}
+                title={t("agent.external.model")}
+                className="composer-select"
+              >
+                <span className="min-w-0 truncate">
+                  <SelectValue />
+                </span>
+              </SelectTrigger>
+              <SelectContent side="top" align="start" className="composer-select-content">
+                {!agent.models.options.some((option) => option.id === agent.models?.current) && (
+                  <SelectItem value={agent.models.current}>{agent.models.current}</SelectItem>
+                )}
+                {agent.models.options.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
+                    {option.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           ) : null
         }
       />

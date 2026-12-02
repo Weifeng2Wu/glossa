@@ -236,6 +236,30 @@ textarea.settings-control.resize-none {
   @apply cursor-not-allowed opacity-50;
 }
 
+/* A picker inside the chat composer (the model): quiet text beside the toolbar icons until
+   hovered or open, with the same hover and focus treatment. */
+.composer-select {
+  @apply h-8 min-w-0 max-w-44 gap-1 rounded-md border-transparent bg-transparent px-2 py-0 text-xs text-muted-foreground;
+}
+
+.composer-select:hover:not(:disabled),
+.composer-select[data-state="open"] {
+  @apply border-border bg-surface-secondary text-foreground;
+}
+
+.composer-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.composer-select-content {
+  @apply w-auto min-w-48 max-w-80 rounded-lg shadow-lg;
+}
+
+.composer-select-content [role="option"] {
+  @apply rounded-sm text-xs;
+}
+
 /* ---------- Badge ---------- */
 .badge {
   @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium;

@@ -80,6 +80,20 @@ function printDocument(html: string): Promise<void> {
   });
 }
 
+/**
+ * Prints the document straight to a PDF beside the manuscript, with no dialog. False
+ * where the webview cannot (macOS, Linux), so the caller opens the print dialog instead.
+ */
+async function savePdf(projectPath: string, path: string, html: string): Promise<boolean> {
+  try {
+    await invoke("export_pdf", { path: pathSync.join(projectPath, path), html });
+    return true;
+  } catch (error) {
+    if (String(error).includes("EXPORT_PDF_UNSUPPORTED")) return false;
+    throw error;
+  }
+}
+
 const inDirectory = (directory: string, name: string) =>
   directory && directory !== "." ? `${directory}/${name}` : name;
 
@@ -133,8 +147,9 @@ async function copySupportFiles(
   return failed.sort();
 }
 
-const outputPath = (request: ExportRequest, extension: string) =>
-  `${request.filePath.replace(/\.(md|markdown|mdown)$/i, "")}.${extension}`;
+/** `notes/paper.md` exported as PDF becomes `notes/paper.pdf`, beside the manuscript. */
+export const outputPath = (filePath: string, extension: string) =>
+  `${filePath.replace(/\.(md|markdown|mdown)$/i, "")}.${extension}`;
 
 async function writeProjectFile(projectPath: string, path: string, content: string) {
   await invoke("write_file", {
@@ -165,7 +180,7 @@ async function exportLatex(request: ExportRequest): Promise<ExportResult> {
       markdownRelativePath(request.filePath, bib).replace(/\.bib$/i, ""),
     ),
   });
-  const path = outputPath(request, "tex");
+  const path = outputPath(request.filePath, "tex");
   await writeOutput(request, path, latex);
   const uncopied =
     template && isDocumentTemplate(template.text)
@@ -229,10 +244,14 @@ export async function exportManuscript(
     resolveImage: format === "pdf" ? request.resolveImage : undefined,
   });
   if (format === "pdf") {
-    await printDocument(rendered.html);
-    return { missing: rendered.missing };
+    const path = outputPath(request.filePath, "pdf");
+    if (!(await savePdf(request.projectPath, path, rendered.html))) {
+      await printDocument(rendered.html);
+      return { missing: rendered.missing };
+    }
+    return { path, missing: rendered.missing };
   }
-  const path = outputPath(request, "html");
+  const path = outputPath(request.filePath, "html");
   await writeOutput(request, path, rendered.html);
   return { path, missing: rendered.missing };
 }

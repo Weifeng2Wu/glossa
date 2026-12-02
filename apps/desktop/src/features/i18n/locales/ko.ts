@@ -275,7 +275,6 @@ export const ko: TranslationDictionary = {
     selectionCopied: "복사했습니다",
     notInSource:
       "소스에서 이 부분을 찾을 수 없어(예: 서식이 적용된 인용) Agent 대화에 추가할 수 없습니다",
-    formatCitations: "서식이 적용된 인용 보기",
     draft: "Markdown 초안",
     source: "소스",
     split: "소스 및 미리보기",
@@ -732,9 +731,10 @@ export const ko: TranslationDictionary = {
   export: {
     latex: "LaTeX",
     title: "원고 내보내기",
-    style: "인용 스타일",
-    documentStyle: "이 문서는 front matter에서 자체 스타일(csl: {style})을 지정합니다.",
-    hint: "[@key] 형식의 인용을 서식에 맞게 바꾸고, 인용한 문헌의 참고문헌 목록을 덧붙입니다. PDF는 인쇄 대화상자에서 “PDF로 저장”을 선택하세요.",
+    format: "형식",
+    run: "내보내기",
+    destination: "원고와 같은 폴더에 {name}(으)로 저장합니다.",
+    printDialog: "인쇄 대화상자가 열리면 “PDF로 저장”을 선택하세요.",
     html: "HTML",
     pdf: "PDF",
     references: "참고문헌",
@@ -745,8 +745,7 @@ export const ko: TranslationDictionary = {
     defaultTemplate: "기본 article(내장)",
     chooseTemplate: "대상 템플릿 선택",
     importTemplate: "템플릿 가져오기…",
-    templateHint:
-      "학회 공식 LaTeX 키트를 내려받아 압축을 풀고 폴더를 가져온 뒤, 그 안의 예제 .tex를 고르세요. 프리앰블, 제목 영역, 참고문헌 스타일은 유지하고 예제 내용을 내 제목·저자·초록·본문으로 바꿉니다. 익명 처리와 소속은 학회 안내에 맞게 확인하세요.",
+    templateHint: "선택 사항. 학회 공식 LaTeX 템플릿을 가져온 뒤 예제 .tex를 고르세요.",
     documentTemplate:
       "이 문서는 front matter에서 자체 템플릿(latex-template: {path})을 지정합니다.",
     templateImported: "템플릿을 {path}에 가져왔습니다",
@@ -762,6 +761,9 @@ export const ko: TranslationDictionary = {
       TEMPLATE_INVALID_SOURCE: "폴더를 선택하세요.",
       EXPORT_TEMPLATE_DOCUMENT: "템플릿에 \\begin{document} … \\end{document}가 없습니다.",
       EXPORT_TEMPLATE_BODY: "템플릿이 완전한 문서도, $body$가 있는 템플릿도 아닙니다.",
+      EXPORT_PDF_LOCKED: "PDF를 쓸 수 없습니다. 다른 프로그램에서 파일을 닫고 다시 내보내세요.",
+      EXPORT_PDF_TIMEOUT: "PDF 생성 시간이 너무 오래 걸려 중단했습니다.",
+      EXPORT_PDF_FAILED: "PDF를 만들 수 없습니다.",
     },
   },
   writing: {
@@ -1760,6 +1762,12 @@ export const ko: TranslationDictionary = {
       shortcutsDesc: "단축키 보기 및 변경",
       updates: "소프트웨어 업데이트",
       updatesDesc: "현재 버전 및 자동 업데이트",
+    },
+    citations: {
+      title: "인용",
+      style: "인용 서식",
+      styleDesc:
+        "Markdown 미리보기와 PDF·HTML 내보내기에서 [@key] 인용을 표시하는 서식입니다. 문서 front matter의 csl:이 우선합니다.",
     },
     keywords: {
       semantic: "의미 검색 임베딩 벡터 semantic search embedding vector OpenAI Ollama",

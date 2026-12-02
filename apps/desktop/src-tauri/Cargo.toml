@@ -33,6 +33,11 @@ sha2 = "0.10"
 base64 = "0.22.1"
 tempfile = "3"
 
+[target.'cfg(windows)'.dependencies]
+# The versions Tauri's WebView2 runtime uses, for printing straight to PDF.
+webview2-com = "0.39"
+windows-core = "0.62"
+
 [profile.release]
 panic = "abort"
 codegen-units = 1

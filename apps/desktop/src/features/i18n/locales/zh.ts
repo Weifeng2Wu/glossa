@@ -259,7 +259,6 @@ export const zh: TranslationDictionary = {
   markdown: {
     selectionCopied: "已复制",
     notInSource: "在源码中找不到这段文字（例如格式化后的引用），无法添加到 Agent 对话",
-    formatCitations: "显示格式化引用",
     draft: "Markdown 草稿",
     source: "源码",
     split: "源码与预览",
@@ -709,9 +708,10 @@ export const zh: TranslationDictionary = {
   export: {
     latex: "LaTeX",
     title: "导出稿件",
-    style: "引用格式",
-    documentStyle: "该文档在 front matter 中指定了引用格式（csl: {style}）。",
-    hint: "以 [@key] 形式书写的引用会按所选格式排版，并在文末附上所引文献的参考文献表。导出 PDF 会打开打印对话框，请选择“另存为 PDF”。",
+    format: "格式",
+    run: "导出",
+    destination: "保存为 {name}，与稿件在同一文件夹。",
+    printDialog: "将打开打印对话框，请选择“存储为 PDF”。",
     html: "HTML",
     pdf: "PDF",
     references: "参考文献",
@@ -722,8 +722,7 @@ export const zh: TranslationDictionary = {
     defaultTemplate: "标准 article（内置）",
     chooseTemplate: "选择目标模板",
     importTemplate: "导入模板…",
-    templateHint:
-      "从会议官网下载官方 LaTeX 模板包，解压后导入该文件夹，再选择其中的示例 .tex。会保留它的导言区、标题区和参考文献样式，并用你的标题、作者、摘要和正文替换示例内容。匿名与单位信息请对照会议要求检查。",
+    templateHint: "可选。导入会议官方 LaTeX 模板包，再选择其中的示例 .tex。",
     documentTemplate: "该文档在 front matter 中指定了模板（latex-template: {path}）。",
     templateImported: "模板已导入到 {path}",
     convertTitle: "转换为其他模板",
@@ -738,6 +737,9 @@ export const zh: TranslationDictionary = {
       TEMPLATE_INVALID_SOURCE: "请选择一个文件夹。",
       EXPORT_TEMPLATE_DOCUMENT: "模板中没有 \\begin{document} … \\end{document}。",
       EXPORT_TEMPLATE_BODY: "模板既不是完整文档，也不是带 $body$ 的模板。",
+      EXPORT_PDF_LOCKED: "无法写入 PDF，请先在其他程序中关闭该文件后重新导出。",
+      EXPORT_PDF_TIMEOUT: "生成 PDF 超时，已停止。",
+      EXPORT_PDF_FAILED: "无法生成 PDF。",
     },
   },
   writing: {
@@ -1695,6 +1697,12 @@ export const zh: TranslationDictionary = {
       shortcutsDesc: "查看和修改快捷键",
       updates: "软件更新",
       updatesDesc: "当前版本和自动更新",
+    },
+    citations: {
+      title: "引用",
+      style: "引用格式",
+      styleDesc:
+        "[@key] 引用在 Markdown 预览以及 PDF、HTML 导出中的排版格式。文档 front matter 中的 csl: 优先。",
     },
     keywords: {
       semantic: "语义 检索 向量 embedding semantic search vector OpenAI Ollama",

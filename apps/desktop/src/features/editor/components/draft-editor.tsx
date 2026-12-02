@@ -8,7 +8,6 @@ import {
   EyeIcon,
   LinkSimpleIcon,
   NoteIcon,
-  QuotesIcon,
   SparkleIcon,
   TranslateIcon,
 } from "@phosphor-icons/react";
@@ -73,7 +72,6 @@ export function DraftEditor({
   const { bindings: shortcuts } = useKeyboardShortcuts();
   const { toast } = useToast();
   const [mode, setMode] = useState<ViewMode>("split");
-  const [formatCitations, setFormatCitations] = useState(true);
   const indicatorId = `draft-view-${useId()}`;
   const reducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLElement>(null);
@@ -201,7 +199,7 @@ export function DraftEditor({
       [props.bibliography],
     ),
     markdown: content,
-    enabled: formatCitations && mode !== "source",
+    enabled: mode !== "source",
   });
 
   const insertDroppedImage = useCallback((snippet: string, point?: { x: number; y: number }) => {
@@ -253,25 +251,11 @@ export function DraftEditor({
     >
       <div className="flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
         <span className="section-label truncate">{t("markdown.draft")}</span>
-        <Tooltip label={t("markdown.formatCitations")}>
-          <button
-            type="button"
-            className={`ml-auto flex h-6 w-8 shrink-0 items-center justify-center rounded transition-colors duration-100 focus-visible:outline-2 focus-visible:outline-accent ${
-              formatCitations
-                ? "bg-accent-hover text-accent"
-                : "text-muted hover:bg-surface-secondary hover:text-foreground"
-            }`}
-            aria-label={t("markdown.formatCitations")}
-            aria-pressed={formatCitations}
-            onClick={() => setFormatCitations((on) => !on)}
-          >
-            <QuotesIcon className="size-4" aria-hidden="true" />
-          </button>
-        </Tooltip>
         {onExport && (
           <Tooltip
             label={t("export.title")}
             keys={shortcutLabel(shortcuts.exportManuscript) || undefined}
+            className="ml-auto flex"
           >
             <button
               type="button"

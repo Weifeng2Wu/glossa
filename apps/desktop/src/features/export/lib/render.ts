@@ -94,27 +94,54 @@ function rehypeResolveImages(resolve?: (source: string) => string | undefined) {
 
 const DOCUMENT_CSS = `
 :root { color-scheme: light; }
-body { margin: 0; background: #fff; color: #1a1a1a;
-  font: 12pt/1.6 "Times New Roman", Georgia, "Noto Serif", "Source Han Serif SC", "Songti SC", serif; }
-main { max-width: 46em; margin: 0 auto; padding: 3em 2em; }
-header { text-align: center; margin-bottom: 2em; }
-header h1 { margin-top: 0; }
-h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 1.4em 0 0.5em; }
-p { margin: 0.6em 0; }
-img { max-width: 100%; height: auto; }
-pre { overflow-x: auto; padding: 0.8em; background: #f5f5f5; border-radius: 4px; font-size: 0.85em; }
-code { font-family: ui-monospace, Consolas, "Courier New", monospace; font-size: 0.9em; }
-blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid #ccc; color: #444; }
-table { border-collapse: collapse; margin: 1em auto; }
-th, td { border: 1px solid #ccc; padding: 0.3em 0.6em; }
-.references .csl-entry { margin: 0.4em 0; }
+body { margin: 0; background: #fff; color: #161616;
+  font-family: "Latin Modern Roman", "CMU Serif", "Times New Roman", "Noto Serif", "Source Han Serif SC",
+    "Noto Serif CJK SC", "Songti SC", SimSun, serif;
+  font-size: 11pt; line-height: 1.55; font-kerning: normal; }
+main { max-width: 42em; margin: 0 auto; padding: 3em 1.5em; }
+main > :first-child { margin-top: 0; }
+header { text-align: center; margin: 0 0 2.5em; }
+header h1 { font-size: 1.75em; line-height: 1.2; margin: 0 0 0.6em; }
+header p { margin: 0.2em 0; text-align: center; }
+header .date { color: #555; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; break-after: avoid; }
+h1 { font-size: 1.6em; margin: 1.6em 0 0.6em; }
+h2 { font-size: 1.3em; margin: 1.6em 0 0.5em; }
+h3 { font-size: 1.12em; margin: 1.3em 0 0.4em; }
+h4, h5, h6 { font-size: 1em; margin: 1.1em 0 0.3em; }
+h5, h6 { font-style: italic; }
+p, li { text-align: justify; hyphens: auto; }
+p { margin: 0 0 0.75em; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 0.75em; padding-left: 1.6em; }
+li > p { margin: 0.2em 0; }
+a { color: #1f4e8c; text-decoration: none; }
+img { display: block; max-width: 100%; height: auto; margin: 1em auto; break-inside: avoid; }
+figure { margin: 1.2em 0; text-align: center; break-inside: avoid; }
+figcaption { margin-top: 0.5em; font-size: 0.9em; color: #444; }
+hr { border: 0; border-top: 1px solid #ccc; margin: 2em 0; }
+blockquote { margin: 1em 0; padding-left: 1em; border-left: 2px solid #ccc; color: #444; }
+code { font-family: "Cascadia Mono", Consolas, "SF Mono", Menlo, ui-monospace, monospace; font-size: 0.86em; }
+:not(pre) > code { padding: 0.1em 0.3em; border-radius: 3px; background: #f3f3f1; }
+pre { margin: 1em 0; padding: 0.75em 1em; border: 1px solid #e4e4e0; border-radius: 3px; background: #f7f7f5;
+  font-size: 0.9em; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; break-inside: avoid; }
+/* Three-line tables, as in a typeset paper. */
+table { border-collapse: collapse; margin: 1.2em auto; font-size: 0.92em;
+  border-top: 1.5px solid #161616; border-bottom: 1.5px solid #161616; break-inside: avoid; }
+thead th { border-bottom: 0.75px solid #161616; }
+th, td { padding: 0.35em 0.8em; text-align: left; vertical-align: top; }
+sup, sub { line-height: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.footnotes { margin-top: 2.5em; padding-top: 0.5em; border-top: 1px solid #ccc; font-size: 0.9em; }
+.references { margin-top: 2.5em; }
+.references .csl-entry { margin: 0 0 0.5em; font-size: 0.92em; text-align: left; break-inside: avoid; }
 .references.hanging .csl-entry { padding-left: 2em; text-indent: -2em; }
 .csl-left-margin { float: left; min-width: 2.5em; }
 .csl-right-inline { margin-left: 2.5em; }
-/* Defining the page margin boxes, even empty, stops Chromium (WebView2) printing its own
-   header and footer (date, title, URL, page number) into the margins. */
-@page { margin: 2.2cm; @top-center { content: ""; } @bottom-center { content: ""; } }
-@media print { main { padding: 0; max-width: none; } a { color: inherit; text-decoration: none; } }
+/* A4 with 2.54 cm margins and the page number at the foot. Defining the margin boxes also
+   stops Chromium (WebView2) printing its own header and footer (date, title, URL). */
+@page { size: A4; margin: 2.54cm; @top-center { content: ""; }
+  @bottom-center { content: counter(page); font-size: 9pt; color: #555; } }
+@media print { main { padding: 0; max-width: none; } a { color: inherit; } }
 `;
 
 /** What the citation step found, for the bibliography and the missing-key report. */

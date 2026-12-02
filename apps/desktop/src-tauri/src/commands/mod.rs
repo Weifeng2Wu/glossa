@@ -3,6 +3,7 @@ pub mod agent_credentials;
 pub mod agent_review;
 pub mod cloud_backup;
 pub mod embedding;
+pub mod export_pdf;
 mod agent_runtime;
 mod tex_env;
 mod tinytex;

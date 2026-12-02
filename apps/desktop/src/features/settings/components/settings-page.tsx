@@ -29,6 +29,7 @@ import {
   SkillsSettings,
 } from "@/features/agent";
 import { type CloudBackupController, CloudBackupSettings } from "@/features/backup";
+import { CITATION_STYLES, isBuiltInStyle, storedStyle, storeStyle } from "@/features/export";
 import { GitHubAuthSettings, type GitSyncController, GitSyncSettings } from "@/features/git";
 import { useI18n } from "@/features/i18n";
 import { SemanticSearchSettings } from "@/features/library";
@@ -191,6 +192,7 @@ export function SettingsPage({
   );
   const [searchQuery, setSearchQuery] = useState("");
   const [confirmRestore, setConfirmRestore] = useState(false);
+  const [citationStyle, setCitationStyle] = useState(storedStyle);
   const guide = quickStart ? GUIDE[quickStart.step] : undefined;
   const currentTab = guide?.tab ?? activeTab;
   const guideStep = quickStart ? QUICK_START_STEP_IDS[quickStart.step] : undefined;
@@ -572,6 +574,24 @@ export function SettingsPage({
     },
 
     // Library
+    {
+      id: "citations",
+      tab: "library",
+      title: t("settings.citations.title"),
+      items: [
+        selectItem("citationStyle", {
+          label: t("settings.citations.style"),
+          description: t("settings.citations.styleDesc"),
+          value: citationStyle,
+          onChange: (value) => {
+            if (!isBuiltInStyle(value)) return;
+            storeStyle(value);
+            setCitationStyle(value);
+          },
+          options: CITATION_STYLES.map((style) => ({ value: style.id, label: style.label })),
+        }),
+      ],
+    },
     {
       id: "semantic",
       tab: "library",

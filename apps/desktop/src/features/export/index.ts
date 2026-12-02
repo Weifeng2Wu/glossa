@@ -9,4 +9,10 @@ export const ExportDialog = dynamic(
   () => import("./components/export-dialog").then((module) => module.ExportDialog),
   { ssr: false },
 );
+export {
+  CITATION_STYLES,
+  isBuiltInStyle,
+  storedStyle,
+  storeStyle,
+} from "./lib/styles";
 export { useCitationPreview } from "./lib/use-citation-preview";

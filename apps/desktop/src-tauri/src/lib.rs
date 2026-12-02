@@ -69,6 +69,7 @@ pub fn run() {
         .manage(commands::cloud_backup::CloudBackupState::default())
         .invoke_handler(tauri::generate_handler![
             commands::agent_review::agent_review_prepare,
+            commands::export_pdf::export_pdf,
             app_updates_enabled,
             restart_after_update,
             commands::agent_review::agent_review_changes,

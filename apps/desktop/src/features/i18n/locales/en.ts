@@ -276,7 +276,6 @@ export const en = {
     selectionCopied: "Copied",
     notInSource:
       "This passage was not found in the source (e.g. a formatted citation), so it cannot be added to the Agent chat",
-    formatCitations: "Show formatted citations",
     draft: "Markdown draft",
     source: "Source",
     split: "Source and preview",
@@ -733,9 +732,10 @@ export const en = {
   export: {
     latex: "LaTeX",
     title: "Export manuscript",
-    style: "Citation style",
-    documentStyle: "This document sets its own style (csl: {style}) in its front matter.",
-    hint: "Citations written as [@key] are formatted, and a bibliography of the cited works is added. PDF opens the print dialog; choose Save as PDF.",
+    format: "Format",
+    run: "Export",
+    destination: "Saves {name} beside the manuscript.",
+    printDialog: "Opens the print dialog; choose Save as PDF.",
     html: "HTML",
     pdf: "PDF",
     references: "References",
@@ -746,8 +746,7 @@ export const en = {
     defaultTemplate: "Standard article (built in)",
     chooseTemplate: "Choose the target template",
     importTemplate: "Import template…",
-    templateHint:
-      "Download the venue's official LaTeX kit, unzip it and import the folder, then pick its sample .tex. Its preamble, title block and bibliography style are kept; your title, authors, abstract and text replace the sample's. Check anonymity and affiliations against the venue's instructions.",
+    templateHint: "Optional. Import a venue's official LaTeX kit and pick its sample .tex.",
     documentTemplate:
       "This document sets its own template (latex-template: {path}) in its front matter.",
     templateImported: "Template imported into {path}",
@@ -763,6 +762,10 @@ export const en = {
       TEMPLATE_INVALID_SOURCE: "Choose a folder.",
       EXPORT_TEMPLATE_DOCUMENT: "The template has no \\begin{document} … \\end{document}.",
       EXPORT_TEMPLATE_BODY: "The template is neither a whole document nor a template with $body$.",
+      EXPORT_PDF_LOCKED:
+        "The PDF could not be written. Close it in any other program and export again.",
+      EXPORT_PDF_TIMEOUT: "Saving the PDF took too long and was stopped.",
+      EXPORT_PDF_FAILED: "The PDF could not be created.",
     },
   },
   writing: {
@@ -1765,6 +1768,12 @@ export const en = {
       shortcutsDesc: "View and change shortcuts",
       updates: "Software updates",
       updatesDesc: "Current version and automatic updates",
+    },
+    citations: {
+      title: "Citations",
+      style: "Citation style",
+      styleDesc:
+        "How [@key] citations look in the Markdown preview and in PDF and HTML exports. A document's csl: front matter overrides it.",
     },
     keywords: {
       semantic: "semantic search embedding vector meaning OpenAI Ollama",

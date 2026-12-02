@@ -48,7 +48,10 @@ beforeAll(async () => {
 });
 afterAll(() => api?.FPDF_DestroyLibrary());
 
-describe("real PDFium glyph geometry", () => {
+// This suite initializes a real PDFium WASM module and lazily loads PDF.js.
+// Keep the longer budget local to this integration suite so ordinary unit
+// tests still fail fast when they hang.
+describe("real PDFium glyph geometry", { timeout: 30_000 }, () => {
   it.each([
     { rotation: 0, crop: false },
     { rotation: 0, crop: true },

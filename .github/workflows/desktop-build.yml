@@ -61,7 +61,18 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        shell: bash
+        run: |
+          # On Windows, NTFS can resolve pnpm's hard-linked package files to the
+          # content-addressable store. TypeScript then loses the package's
+          # node_modules ancestry while resolving declarations (React, Vitest,
+          # and other unrelated packages all appear to be missing). Independent
+          # copies keep the normal package path without changing the lockfile.
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            pnpm install --frozen-lockfile --package-import-method=copy
+          else
+            pnpm install --frozen-lockfile
+          fi
       - name: Configure updater public key
         id: updates
         if: github.event_name != 'pull_request'

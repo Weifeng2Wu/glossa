@@ -73,7 +73,8 @@ it("shows short visual labels while opening original paths and preserving direct
   expect(poster.textContent).toBe("conference");
   expect(poster.querySelector("span")?.title).toBe("conference.poster.json");
   expect(row("demo/templates.poster.json").textContent).toBe("templates.poster.json");
-  expect(row("demo/notes.md").textContent).toBe("notes.md");
+  // Folders are collapsed by default.
+  expect(container.querySelector('[data-path="demo/notes.md"]')).toBeNull();
 
   await act(async () => map.click());
   expect(onFileSelect).toHaveBeenLastCalledWith("demo/研究计划.mindmap.md");
@@ -81,9 +82,9 @@ it("shows short visual labels while opening original paths and preserving direct
   expect(onFileSelect).toHaveBeenLastCalledWith("demo/conference.poster.json");
 
   await act(async () => row("demo/templates.poster.json").click());
-  expect(container.querySelector('[data-path="demo/notes.md"]')).toBeNull();
+  expect(row("demo/notes.md").textContent).toBe("notes.md");
   await act(async () => row("demo/templates.poster.json").click());
-  expect(row("demo/notes.md")).toBeDefined();
+  expect(container.querySelector('[data-path="demo/notes.md"]')).toBeNull();
 });
 
 it("keeps virtualization and scrolling after replacing the scroll container", async () => {
@@ -99,9 +100,10 @@ it("keeps virtualization and scrolling after replacing the scroll container", as
   expect(container.querySelector('[data-path="demo/note-100.md"]')).toBeNull();
 
   Object.defineProperty(scroller, "clientHeight", { value: 140, configurable: true });
-  Object.defineProperty(scroller, "scrollHeight", { value: 204 * 28, configurable: true });
+  // The folder is collapsed by default: 3 top-level entries + 200 notes = 203 rows.
+  Object.defineProperty(scroller, "scrollHeight", { value: 203 * 28, configurable: true });
   await act(async () => {
-    scroller.scrollTop = 104 * 28;
+    scroller.scrollTop = 103 * 28;
     scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
   });
   const revealed = row("demo/note-100.md");

@@ -353,8 +353,8 @@ export const en = {
   },
   workspace: {
     openWorkspace: "Open project",
-    waitForOperations:
-      "The Agent or a compilation is still running. Wait for it to finish, then switch projects.",
+    interruptAgentToSwitch:
+      "The Agent is still working. Switching projects will stop it. Continue?",
     openProjectFailed: "Could not open the project",
   },
   navigator: {

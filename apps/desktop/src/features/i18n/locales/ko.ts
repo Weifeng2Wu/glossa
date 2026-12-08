@@ -353,7 +353,8 @@ export const ko: TranslationDictionary = {
   },
   workspace: {
     openWorkspace: "프로젝트 열기",
-    waitForOperations: "Agent 또는 컴파일이 아직 실행 중입니다. 끝난 후에 프로젝트를 전환하세요.",
+    interruptAgentToSwitch:
+      "Agent가 작업 중입니다. 프로젝트를 전환하면 작업이 중단됩니다. 계속할까요?",
     openProjectFailed: "프로젝트를 열지 못했습니다",
   },
   navigator: {

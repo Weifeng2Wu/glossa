@@ -334,7 +334,7 @@ export const zh: TranslationDictionary = {
   },
   workspace: {
     openWorkspace: "打开项目",
-    waitForOperations: "Agent 或编译仍在运行。请等它结束后再切换项目。",
+    interruptAgentToSwitch: "Agent 正在执行任务。切换项目会中断它，是否继续？",
     openProjectFailed: "无法打开项目",
   },
   navigator: {

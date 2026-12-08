@@ -784,13 +784,29 @@ export default function EditorPage() {
   const changeWorkspace = useCallback(
     async (path: string) => {
       if (switching.current || path === projectPath) return;
-      if (academicAgent.working || externalAgent.working || latexCompiler.isCompiling)
-        return toast(t("workspace.waitForOperations"), "info");
+      // Lock before the dialog so a second request cannot open another one.
       switching.current = true;
-      setIsSwitching(true);
       try {
-        // A failed save aborts the switch instead of losing the edit.
+        // Only a running task needs consent; connecting agents are torn down by their hooks.
+        const academicTask = academicAgent.working && academicAgent.connected;
+        const externalTask = externalAgent.working && externalAgent.connected;
+        if (academicTask || externalTask) {
+          const { ask } = await import("@tauri-apps/plugin-dialog");
+          const proceed = await ask(t("workspace.interruptAgentToSwitch"), {
+            title: t("workspace.openWorkspace"),
+            kind: "warning",
+          });
+          if (!proceed) return;
+        }
+        setIsSwitching(true);
+        // A failed save aborts the switch before any task is interrupted.
         await editor.flush();
+        // A compile may have started while the dialog was open, so always stop.
+        await Promise.all([
+          academicTask ? academicAgent.stop() : undefined,
+          externalTask ? externalAgent.stop() : undefined,
+          latexCompiler.stopCompilation(),
+        ]);
         await daemon.setProject(path);
         latexSettings.setMainFile(null);
         setShowSidebar(true);
@@ -806,8 +822,12 @@ export default function EditorPage() {
     [
       projectPath,
       academicAgent.working,
+      academicAgent.connected,
+      academicAgent.stop,
       externalAgent.working,
-      latexCompiler.isCompiling,
+      externalAgent.connected,
+      externalAgent.stop,
+      latexCompiler.stopCompilation,
       editor.flush,
       daemon.setProject,
       latexSettings.setMainFile,

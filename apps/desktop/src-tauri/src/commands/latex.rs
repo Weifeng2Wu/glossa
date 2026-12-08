@@ -149,6 +149,30 @@ async fn is_compiler_detectable_after_install() -> bool {
     }
 }
 
+/// Search path for TeX inputs: project root, the main file's folder, every imported kit, then
+/// any user setting; the trailing separator keeps the distribution's defaults.
+fn tex_inputs(directory: &str, main_file: &str) -> String {
+    let separator = if cfg!(windows) { ';' } else { ':' };
+    let slashes = |path: &std::path::Path| path.to_string_lossy().replace('\\', "/");
+    let root = std::path::Path::new(directory);
+    let mut entries = vec![".".to_string()];
+    if let Some(parent) = root.join(main_file).parent() {
+        entries.push(slashes(parent));
+    }
+    entries.push(format!("{}//", slashes(&root.join("templates"))));
+    if let Some(existing) = std::env::var_os("TEXINPUTS").filter(|value| !value.is_empty()) {
+        entries.push(
+            existing
+                .to_string_lossy()
+                .trim_end_matches(separator)
+                .to_string(),
+        );
+    }
+    let mut inputs = entries.join(&separator.to_string());
+    inputs.push(separator);
+    inputs
+}
+
 #[tauri::command]
 pub async fn latex_compile(
     app: AppHandle,
@@ -206,6 +230,13 @@ pub async fn latex_compile(
 
     // latexmk and friends start other TeX programs by name; give them the full TeX search path.
     cmd.env("PATH", tex_environment_path(&compiler_path));
+
+    // TeX only searches the working directory (the project root) for local files; a venue kit's
+    // `.sty`/`.bst` sits beside its `.tex` or under `templates/`, so search those too.
+    let inputs = tex_inputs(&directory, &main_file);
+    cmd.env("TEXINPUTS", &inputs)
+        .env("BSTINPUTS", &inputs)
+        .env("BIBINPUTS", &inputs);
 
     // Spawn the process
     let child = cmd

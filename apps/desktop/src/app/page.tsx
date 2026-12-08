@@ -1023,6 +1023,11 @@ export default function EditorPage() {
             compiledPdfPath={
               (latexCompiler.lastResult?.success && latexCompiler.lastResult.pdf_path) || undefined
             }
+            compiledPdfUrl={
+              latexCompiler.lastResult?.success && latexCompiler.lastResult.pdf_path
+                ? assetUrl(latexCompiler.lastResult.pdf_path)
+                : null
+            }
             editor={{
               backlinks: markdownGraphNode(markdownGraph.graph, path)?.incoming,
               onBacklinkClick: openMarkdownFile,

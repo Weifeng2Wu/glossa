@@ -31,6 +31,8 @@ type Props = {
   pdfRefreshKey: number;
   /** Absolute path of the PDF produced by the last successful compilation. */
   compiledPdfPath?: string;
+  /** Asset URL of `compiledPdfPath`, shown beside a `.tex` source. */
+  compiledPdfUrl?: string | null;
   editor: EditorProps;
   pdf: PdfProps;
 };
@@ -59,6 +61,7 @@ function FilePaneBody({
   error,
   pdfRefreshKey,
   compiledPdfPath,
+  compiledPdfUrl,
   editor,
   pdf,
 }: Props) {
@@ -73,8 +76,8 @@ function FilePaneBody({
         {t("files.failedToReadFile", { error })}
       </div>
     );
-  if (!previewUrl)
-    return (
+  if (!previewUrl) {
+    const source = (
       <EditorErrorBoundary>
         <DocumentEditor
           {...editor}
@@ -86,6 +89,30 @@ function FilePaneBody({
         />
       </EditorErrorBoundary>
     );
+    const root = `${slashes(projectPath).replace(/\/$/, "")}/`;
+    const compiled = compiledPdfPath && slashes(compiledPdfPath);
+    // A LaTeX source sits beside its last compiled PDF, like a Markdown draft beside its preview.
+    if (!/\.tex$/i.test(path) || !compiledPdfUrl || !compiled?.startsWith(root)) return source;
+    return (
+      <div className="grid h-full min-h-0 grid-cols-1 grid-rows-2 md:grid-cols-2 md:grid-rows-1">
+        <div className="min-h-0 min-w-0">{source}</div>
+        <section
+          aria-label={t("markdown.preview")}
+          className="min-h-0 min-w-0 border-t border-border md:border-t-0 md:border-l"
+        >
+          <PdfViewer
+            {...pdf}
+            key={compiled}
+            src={compiledPdfUrl}
+            projectPath={projectPath}
+            pdfPath={compiled.slice(root.length)}
+            compiledPreview
+            refreshKey={pdfRefreshKey}
+          />
+        </section>
+      </div>
+    );
+  }
   if (fileType(path) === "pdf")
     return (
       <PdfViewer

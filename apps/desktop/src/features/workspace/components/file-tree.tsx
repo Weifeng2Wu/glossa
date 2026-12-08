@@ -1555,7 +1555,7 @@ function FileTreeInner({
               outerElementType={FileTreeScrollContainer}
               rowHeight={28}
               indent={12}
-              openByDefault={true}
+              openByDefault={false}
               initialOpenState={initialOpenState}
               onToggle={handleToggle}
               disableDrag={true}

@@ -1,6 +1,6 @@
 [package]
 name = "glossa"
-version = "1.0.10"
+version = "1.0.11"
 description = "AI-native LaTeX editor"
 authors = ["Glossa"]
 edition = "2021"

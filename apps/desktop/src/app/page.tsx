@@ -1636,6 +1636,10 @@ export default function EditorPage() {
                     onRevealFile={revealInTree}
                     onNewDocument={() => setCreateDialog("file")}
                     onOpenSettings={() => setSettingsTab("library")}
+                    onAskAgent={(prompt) => {
+                      setPendingAgentMessage(prompt);
+                      setShowAgent(true);
+                    }}
                     openRequest={libraryRequest}
                   />
                 )}

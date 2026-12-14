@@ -789,6 +789,16 @@ export const ko: TranslationDictionary = {
       rateLimited: "요청이 너무 많아 제한되었습니다. 잠시 후 다시 시도하십시오.",
       moreAuthors: "+{count}명 더 보기",
       loadMore: "더 불러오기",
+      copyBibtex: "BibTeX 복사",
+      aiQuickRead: "AI 빠른 읽기",
+      aiQuickReadPrompt:
+        "이 논문을 핵심 연구 문제, 주요 방법론, 기여도 및 한계점 순으로 간결하게 정리해 주십시오:",
+      saveAsFeed: "구독으로 저장",
+      feedSaved: "“{name}” 구독을 저장했습니다",
+      selectPaper: "“{title}” 선택",
+      addSelected: "선택 항목 추가 ({count})",
+      batchProgress: "{total}편 중 {current}편 추가 중…",
+      batchAdded: "문헌 {count}편을 추가했습니다(PDF {pdfs}편 다운로드)",
       apiKeys: {
         title: "문헌 탐색 API 키",
         description:
@@ -1042,6 +1052,9 @@ export const ko: TranslationDictionary = {
     duplicate: "복제",
     copyPath: "경로 복사",
     copyAbsolutePath: "절대 경로 복사",
+    cleanBuildArtifacts: "빌드 산출물 정리",
+    cleanedBuildArtifacts: "{name}의 빌드 산출물을 정리했습니다",
+    cleanBuildArtifactsFailed: "빌드 산출물 정리 실패: {error}",
     copyProjectPath: "프로젝트 경로 복사",
     deleteConfirmTitle: '"{name}"을(를) 삭제하시겠습니까?',
     deleteConfirmMessage: "파일이 영구적으로 삭제됩니다.",

@@ -764,6 +764,16 @@ export const zh: TranslationDictionary = {
       rateLimited: "检索服务请求过于频繁，请稍后重试。",
       moreAuthors: "其余 {count} 位",
       loadMore: "加载更多",
+      copyBibtex: "复制 BibTeX",
+      aiQuickRead: "AI 速读",
+      aiQuickReadPrompt:
+        "请帮我结构化速读这篇论文（核心研究问题、主要方法与创新点、实验结论及局限性）：",
+      saveAsFeed: "保存为订阅",
+      feedSaved: "已保存订阅“{name}”",
+      selectPaper: "选择“{title}”",
+      addSelected: "批量添加（{count}）",
+      batchProgress: "正在添加 {current}/{total}…",
+      batchAdded: "已添加 {count} 篇文献（成功下载 {pdfs} 份 PDF）",
       apiKeys: {
         title: "文献检索 API Key",
         description:
@@ -1010,6 +1020,9 @@ export const zh: TranslationDictionary = {
     duplicate: "创建副本",
     copyPath: "复制路径",
     copyAbsolutePath: "复制绝对路径",
+    cleanBuildArtifacts: "清理编译产物",
+    cleanedBuildArtifacts: "已清理 {name} 的编译产物",
+    cleanBuildArtifactsFailed: "清理编译产物失败：{error}",
     copyProjectPath: "复制项目路径",
     deleteConfirmTitle: "删除“{name}”？",
     deleteConfirmMessage: "文件将被永久删除，无法恢复。",

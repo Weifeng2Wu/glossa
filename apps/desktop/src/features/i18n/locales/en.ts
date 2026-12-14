@@ -791,6 +791,16 @@ export const en = {
       rateLimited: "The metadata service rate-limited this request. Try again shortly.",
       moreAuthors: "+{count} more",
       loadMore: "Load more",
+      copyBibtex: "Copy BibTeX",
+      aiQuickRead: "AI quick read",
+      aiQuickReadPrompt:
+        "Please provide a concise structured breakdown of this paper (research problem, core method, key contributions, and potential limitations):",
+      saveAsFeed: "Save as feed",
+      feedSaved: "Saved feed “{name}”",
+      selectPaper: "Select “{title}”",
+      addSelected: "Add selected ({count})",
+      batchProgress: "Adding {current} of {total}…",
+      batchAdded: "Added {count} papers ({pdfs} PDFs downloaded)",
       apiKeys: {
         title: "Literature discovery API keys",
         description:
@@ -1050,6 +1060,9 @@ export const en = {
     duplicate: "Duplicate",
     copyPath: "Copy path",
     copyAbsolutePath: "Copy absolute path",
+    cleanBuildArtifacts: "Clean build artifacts",
+    cleanedBuildArtifacts: "Cleaned build artifacts for {name}",
+    cleanBuildArtifactsFailed: "Failed to clean build artifacts: {error}",
     copyProjectPath: "Copy project path",
     deleteConfirmTitle: 'Delete "{name}"?',
     deleteConfirmMessage: "This file will be permanently deleted.",

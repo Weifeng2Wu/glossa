@@ -341,7 +341,7 @@ export function useLibrary({
 
   /** Adds a discovered online paper and downloads its open-access PDF into `papers/` when reachable. */
   const addOnline = useCallback(
-    (metadata: PaperMetadata, pdfUrl?: string) =>
+    (metadata: PaperMetadata, pdfUrl?: string, tags?: string[]) =>
       run(t("library.adding"), async (project) => {
         const resolvedUrl = resolvePaperPdfUrl({ metadata, pdfUrl });
         let file: string | undefined;
@@ -357,11 +357,52 @@ export function useLibrary({
         const key = await addReference(project, library.items, sources.keys(), {
           metadata,
           file,
+          tags,
         });
         if (active.current !== session) return;
         if (file) toast(t("library.addedWithPdf", { key }), "success");
         else if (resolvedUrl) toast(t("library.addedMetadataOnly", { key }), "info");
         else toast(t("library.added", { key }), "success");
+      }),
+    [run, snapshot, session, toast, t],
+  );
+
+  /** Batch-adds multiple discovered papers, downloading available open-access PDFs and applying tags. */
+  const addOnlineBatch = useCallback(
+    (papers: readonly { metadata: PaperMetadata; pdfUrl?: string }[], tags?: string[]) =>
+      run(t("library.adding"), async (project) => {
+        let addedCount = 0;
+        let pdfCount = 0;
+        for (const [index, paper] of papers.entries()) {
+          if (active.current !== session) return;
+          setProgress({
+            session,
+            label: t("library.discover.batchProgress", {
+              current: index + 1,
+              total: papers.length,
+            }),
+          });
+          const resolvedUrl = resolvePaperPdfUrl(paper);
+          let file: string | undefined;
+          if (resolvedUrl) {
+            const hint =
+              citationKey(paper.metadata, new Set()) ||
+              paper.metadata.arxiv.trim() ||
+              paper.metadata.title.trim();
+            file = await downloadPdf(project.projectPath, resolvedUrl, hint).catch(() => undefined);
+            if (active.current !== session) return;
+            if (file) pdfCount += 1;
+          }
+          const { library, sources } = snapshot();
+          await addReference(project, library.items, sources.keys(), {
+            metadata: paper.metadata,
+            file,
+            tags,
+          });
+          addedCount += 1;
+        }
+        if (active.current !== session) return;
+        toast(t("library.discover.batchAdded", { count: addedCount, pdfs: pdfCount }), "success");
       }),
     [run, snapshot, session, toast, t],
   );
@@ -631,6 +672,7 @@ export function useLibrary({
     importSources,
     add,
     addOnline,
+    addOnlineBatch,
     update,
     remove,
     attach,

@@ -81,6 +81,8 @@ type Props = {
   onNewDocument?: () => void;
   /** Opens Settings on the Library tab (e.g. to configure OpenAlex / Semantic Scholar API keys). */
   onOpenSettings?: () => void;
+  /** Sends a discovered paper prompt to Glossa Agent for structured quick reading. */
+  onAskAgent?: (prompt: string) => void;
   /** A dialog asked for from elsewhere, e.g. the command palette; `nonce` repeats a request. */
   openRequest?: {
     dialog?: "discover" | "health" | "feeds" | "zotero";
@@ -112,6 +114,7 @@ export function LibrarySidebarPanel({
   onRevealFile,
   onNewDocument,
   onOpenSettings,
+  onAskAgent,
   openRequest,
 }: Props) {
   const { t } = useI18n();
@@ -766,9 +769,32 @@ export function LibrarySidebarPanel({
       )}
       {discoverOpen && (
         <DiscoverDialog
+          projectPath={projectPath ?? undefined}
           items={library.items}
           busy={!!busy}
-          onAdd={(metadata, pdfUrl) => controller.addOnline(metadata, pdfUrl)}
+          onAdd={(metadata, pdfUrl, tags) => controller.addOnline(metadata, pdfUrl, tags)}
+          onAddBatch={(papers, tags) => controller.addOnlineBatch(papers, tags)}
+          onAskAgent={
+            onAskAgent
+              ? (paper) => {
+                  setDiscoverOpen(false);
+                  const details = [
+                    `Title: ${paper.metadata.title}`,
+                    paper.metadata.authors.length
+                      ? `Authors: ${paper.metadata.authors.slice(0, 8).join("; ")}`
+                      : "",
+                    paper.metadata.venue || paper.metadata.year
+                      ? `Venue: ${[paper.metadata.venue, paper.metadata.year].filter(Boolean).join(" · ")}`
+                      : "",
+                    paper.metadata.url ? `URL: ${paper.metadata.url}` : "",
+                    paper.abstract ? `Abstract:\n${paper.abstract}` : "",
+                  ]
+                    .filter(Boolean)
+                    .join("\n");
+                  onAskAgent(`${t("library.discover.aiQuickReadPrompt")}\n\n${details}`);
+                }
+              : undefined
+          }
           onOpenSettings={
             onOpenSettings
               ? () => {

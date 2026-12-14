@@ -34,18 +34,18 @@ export function ActionCard({
         index === undefined ? "" : "motion-stagger"
       }`}
     >
-      <span
-        className={`flex size-8 items-center justify-center rounded-lg ${
-          primary ? "bg-accent text-accent-foreground" : "bg-accent/10 text-accent"
-        }`}
-      >
-        {icon}
+      <span className="flex w-full items-center justify-between gap-2">
+        <span
+          className={`flex size-8 flex-shrink-0 items-center justify-center rounded-lg ${
+            primary ? "bg-accent text-accent-foreground" : "bg-accent/10 text-accent"
+          }`}
+        >
+          {icon}
+        </span>
+        {keys && <kbd className="kbd-quiet flex-shrink-0">{keys}</kbd>}
       </span>
       <span className="block w-full min-w-0">
-        <span className="flex items-center justify-between gap-2">
-          <span className="truncate text-[13px] font-medium text-foreground">{label}</span>
-          {keys && <kbd className="kbd-quiet flex-shrink-0">{keys}</kbd>}
-        </span>
+        <span className="block truncate text-[13px] font-medium text-foreground">{label}</span>
         {description && (
           <span className="mt-0.5 block truncate text-xs text-muted">{description}</span>
         )}

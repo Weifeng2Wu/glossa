@@ -107,6 +107,7 @@ import {
   BookOpenTextIcon,
   BooksIcon,
   BracketsCurlyIcon,
+  BroomIcon,
   CaretRightIcon,
   ClipboardTextIcon,
   CopyIcon,
@@ -1223,6 +1224,30 @@ function FileTreeInner({
           onClick: () => setDialog({ type: "create-directory", parentPath: node.path }),
           icon: <FolderPlusIcon size={16} />,
           keys: shortcutLabel("Shift+N"),
+        });
+      }
+
+      // --- LaTeX build artifact cleanup ---
+      if (hasBuildArtifacts(node) && projectPath) {
+        items.push({
+          label: t("files.cleanBuildArtifacts"),
+          icon: <BroomIcon size={16} />,
+          separator: items.length > 0,
+          onClick: () => {
+            const dir = pathSync.dirname(node.path);
+            const directory = dir && dir !== "." ? pathSync.join(projectPath, dir) : projectPath;
+            void import("@tauri-apps/api/core")
+              .then(({ invoke }) =>
+                invoke<void>("latex_clean_aux_files", { directory, mainFile: node.name }),
+              )
+              .then(() => {
+                toast(t("files.cleanedBuildArtifacts", { name: node.name }), "success");
+                onRefresh?.();
+              })
+              .catch((error) => {
+                toast(t("files.cleanBuildArtifactsFailed", { error: String(error) }), "error");
+              });
+          },
         });
       }
 

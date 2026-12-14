@@ -6,18 +6,22 @@ import {
   CaretRightIcon,
   CheckIcon,
   CompassIcon,
+  CopyIcon,
   FilePdfIcon,
   FunnelSimpleIcon,
   KeyIcon,
   MagnifyingGlassIcon,
   PlusIcon,
+  RssIcon,
+  SparkleIcon,
   WarningIcon,
 } from "@phosphor-icons/react";
 import { type FormEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Spinner } from "@/components/ui/spinner";
+import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/features/i18n";
-import type { PaperMetadata } from "../lib/bibtex";
+import { citationKey, metadataFields, type PaperMetadata, serializeBibEntry } from "../lib/bibtex";
 import {
   ALL_CONFERENCE_PRESETS,
   ARXIV_CATEGORY_GROUPS,
@@ -36,13 +40,19 @@ import {
   TOP_CONFERENCE_GROUPS,
 } from "../lib/discover";
 import type { LibraryItem } from "../lib/library";
-import { libraryMatch } from "../lib/tracking";
+import { arxivSearchExpression, libraryMatch, storedFeeds, storeFeeds } from "../lib/tracking";
 import { LibraryDialog } from "./library-dialog";
 
 type Props = {
+  projectPath?: string;
   items: readonly LibraryItem[];
   busy: boolean;
-  onAdd: (metadata: PaperMetadata, pdfUrl?: string) => Promise<boolean>;
+  onAdd: (metadata: PaperMetadata, pdfUrl?: string, tags?: string[]) => Promise<boolean>;
+  onAddBatch?: (
+    papers: readonly { metadata: PaperMetadata; pdfUrl?: string }[],
+    tags?: string[],
+  ) => Promise<boolean>;
+  onAskAgent?: (paper: DiscoverPaper) => void;
   onOpenSettings?: () => void;
   onClose: () => void;
 };
@@ -76,9 +86,21 @@ function parseYear(raw: string): number | undefined {
  * - arXiv: category include (+) / exclude (−) browsing
  * - All Disciplines: cross-field search via Crossref
  */
-export function DiscoverDialog({ items, busy, onAdd, onOpenSettings, onClose }: Props) {
+export function DiscoverDialog({
+  projectPath,
+  items,
+  busy,
+  onAdd,
+  onAddBatch,
+  onAskAgent,
+  onOpenSettings,
+  onClose,
+}: Props) {
   const { t, locale } = useI18n();
+  const { toast } = useToast();
   const [tab, setTab] = useState<DiscoverTab>("conferences");
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [keys, setKeys] = useState<DiscoveryKeysStatus>({
     openalex: false,
     semanticscholar: false,
@@ -330,24 +352,91 @@ export function DiscoverDialog({ items, busy, onAdd, onOpenSettings, onClose }: 
     });
   };
 
+  const activeVenueLabel =
+    customVenue.trim() ||
+    ALL_CONFERENCE_PRESETS.find((preset) => preset.id === selectedVenue)?.label ||
+    "";
+
+  const contextTags = (() => {
+    if (tab === "conferences" && activeVenueLabel) {
+      const slug = activeVenueLabel.replace(/\s+/g, "-");
+      return [conferenceYear ? `${slug}-${conferenceYear}` : slug];
+    }
+    if (tab === "arxiv" && arxivInclude.length === 1 && arxivInclude[0]) {
+      return [arxivInclude[0]];
+    }
+    return undefined;
+  })();
+
   const handleAdd = async (paper: DiscoverPaper) => {
     setAddingId(paper.id);
     try {
-      await onAdd(paper.metadata, resolvePaperPdfUrl(paper));
+      await onAdd(paper.metadata, resolvePaperPdfUrl(paper), contextTags);
     } finally {
       setAddingId((current) => (current === paper.id ? null : current));
     }
+  };
+
+  const handleBatchAdd = async () => {
+    if (!onAddBatch || search.state !== "done") return;
+    const chosen = search.papers.filter(
+      (paper) => selectedIds.has(paper.id) && !libraryMatch(items, paper.metadata),
+    );
+    if (!chosen.length) return;
+    await onAddBatch(
+      chosen.map((paper) => ({
+        metadata: paper.metadata,
+        pdfUrl: resolvePaperPdfUrl(paper),
+      })),
+      contextTags,
+    );
+    setSelectedIds(new Set());
+  };
+
+  const copyBibtex = (paper: DiscoverPaper) => {
+    const bib = serializeBibEntry({
+      type: paper.metadata.type,
+      key: citationKey(paper.metadata, new Set()),
+      fields: metadataFields(paper.metadata),
+    });
+    void navigator.clipboard.writeText(bib).then(() => {
+      setCopiedId(paper.id);
+      setTimeout(() => setCopiedId((current) => (current === paper.id ? null : current)), 1600);
+    });
+  };
+
+  const saveArxivFeed = () => {
+    if (!projectPath) return;
+    const parts: string[] = [];
+    if (arxivInclude.length) {
+      const joined = arxivInclude.map((cat) => `cat:${cat}`).join(" OR ");
+      parts.push(arxivInclude.length > 1 ? `(${joined})` : joined);
+    }
+    if (query.trim()) parts.push(arxivSearchExpression(query));
+    if (!parts.length) return;
+    let expr = parts.join(" AND ");
+    if (arxivExclude.length) {
+      expr += ` ANDNOT (${arxivExclude.map((cat) => `cat:${cat}`).join(" OR ")})`;
+    }
+    const label = [arxivInclude.join("+"), query.trim()].filter(Boolean).join(" · ") || expr;
+    const current = storedFeeds(projectPath);
+    storeFeeds(projectPath, [
+      ...current,
+      {
+        id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        name: label,
+        source: "arxiv",
+        query: expr,
+        seen: [],
+      },
+    ]);
+    toast(t("library.discover.feedSaved", { name: label }), "success");
   };
 
   const openExternal = (url: string) => {
     if (!url) return;
     void import("@tauri-apps/plugin-shell").then(({ open }) => open(url));
   };
-
-  const activeVenueLabel =
-    customVenue.trim() ||
-    ALL_CONFERENCE_PRESETS.find((preset) => preset.id === selectedVenue)?.label ||
-    "";
 
   const activeFilterCount =
     (tab === "arxiv"
@@ -536,6 +625,17 @@ export function DiscoverDialog({ items, busy, onAdd, onOpenSettings, onClose }: 
               </>
             )}
 
+            {tab === "arxiv" && projectPath && (arxivInclude.length > 0 || query.trim()) && (
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-muted transition-colors duration-150 hover:bg-surface-secondary hover:text-foreground"
+                onClick={saveArxivFeed}
+              >
+                <RssIcon aria-hidden="true" className="size-3.5" />
+                {t("library.discover.saveAsFeed")}
+              </button>
+            )}
+
             <button
               type="button"
               aria-expanded={filtersOpen}
@@ -706,6 +806,17 @@ export function DiscoverDialog({ items, busy, onAdd, onOpenSettings, onClose }: 
                 : t("library.discover.apiKeys.configureAction")}
             </button>
           )}
+          {onAddBatch && selectedIds.size > 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              className="btn btn-sm btn-primary ml-1 flex items-center gap-1 disabled:opacity-50"
+              onClick={() => void handleBatchAdd()}
+            >
+              <PlusIcon aria-hidden="true" className="size-3.5" />
+              {t("library.discover.addSelected", { count: selectedIds.size })}
+            </button>
+          )}
         </div>
       }
     >
@@ -785,7 +896,19 @@ export function DiscoverDialog({ items, busy, onAdd, onOpenSettings, onClose }: 
 
                 return (
                   <li key={paper.id} className="px-2 py-2.5">
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-2.5">
+                      {onAddBatch && (
+                        <input
+                          type="checkbox"
+                          disabled={Boolean(existing) || busy}
+                          checked={!existing && selectedIds.has(paper.id)}
+                          aria-label={t("library.discover.selectPaper", {
+                            title: paper.metadata.title,
+                          })}
+                          onChange={() => toggleSet(setSelectedIds, paper.id)}
+                          className="mt-1 size-3.5 flex-shrink-0 cursor-pointer accent-accent disabled:opacity-30"
+                        />
+                      )}
                       <div className="min-w-0 flex-1 space-y-1">
                         {/* Title (clicking toggles abstract when available) */}
                         <div className="flex items-start gap-1.5">
@@ -888,6 +1011,32 @@ export function DiscoverDialog({ items, busy, onAdd, onOpenSettings, onClose }: 
 
                       {/* Right action column */}
                       <div className="flex flex-shrink-0 items-center gap-1">
+                        {onAskAgent && (
+                          <Tooltip label={t("library.discover.aiQuickRead")}>
+                            <button
+                              type="button"
+                              aria-label={t("library.discover.aiQuickRead")}
+                              className="rounded-md p-1.5 text-muted transition-colors duration-150 hover:bg-surface-secondary hover:text-accent"
+                              onClick={() => onAskAgent(paper)}
+                            >
+                              <SparkleIcon aria-hidden="true" className="size-3.5" />
+                            </button>
+                          </Tooltip>
+                        )}
+                        <Tooltip label={t("library.discover.copyBibtex")}>
+                          <button
+                            type="button"
+                            aria-label={t("library.discover.copyBibtex")}
+                            className="rounded-md p-1.5 text-muted transition-colors duration-150 hover:bg-surface-secondary hover:text-foreground"
+                            onClick={() => copyBibtex(paper)}
+                          >
+                            {copiedId === paper.id ? (
+                              <CheckIcon aria-hidden="true" className="size-3.5 text-success" />
+                            ) : (
+                              <CopyIcon aria-hidden="true" className="size-3.5" />
+                            )}
+                          </button>
+                        </Tooltip>
                         {paper.metadata.url && (
                           <Tooltip label={t("library.openLink")}>
                             <button

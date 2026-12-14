@@ -212,7 +212,9 @@ export async function addReference(
   files: ProjectFiles,
   items: readonly KnownReference[],
   bibliographies: Iterable<string>,
-  entry: { metadata: PaperMetadata; file?: string } | { bibtex: string; file?: string },
+  entry:
+    | { metadata: PaperMetadata; file?: string; tags?: string[] }
+    | { bibtex: string; file?: string; tags?: string[] },
 ): Promise<string> {
   const parsed = "bibtex" in entry ? parseBibliographyRecords(entry.bibtex)[0] : undefined;
   if ("bibtex" in entry && !parsed) throw new Error("LIBRARY_INVALID_BIBTEX");
@@ -243,6 +245,16 @@ export async function addReference(
       }
     : { type: metadata.type, key: citationKey(metadata, keys), fields: metadataFields(metadata) };
   if (entry.file) record.fields = { ...record.fields, file: entry.file };
+  if (entry.tags?.length) {
+    const existingTags = (record.fields.keywords ?? "")
+      .split(/[,;]/)
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+    const merged = [
+      ...new Set([...existingTags, ...entry.tags.map((tag) => tag.trim()).filter(Boolean)]),
+    ];
+    if (merged.length) record.fields = { ...record.fields, keywords: merged.join(", ") };
+  }
   const target = bibliographyTarget(bibliographies);
   await files.writeFile(target, upsertBibEntry(await readBibliography(files, target), record));
   return record.key;

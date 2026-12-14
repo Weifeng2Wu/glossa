@@ -12,7 +12,27 @@ const LANGUAGE_NAMES = {
   es: "Spanish",
 };
 const LANGUAGES = new Set(Object.keys(LANGUAGE_NAMES));
-const PROVIDERS = new Set(["google-free", "deepl", "google", "azure", "tencent", "deeplx", "llm"]);
+const LLM_PROVIDERS = new Set(["index-translate", "llm"]);
+function validLanguage(provider, value) {
+  if (typeof value !== "string") return false;
+  if (LANGUAGES.has(value)) return true;
+  if (!LLM_PROVIDERS.has(provider)) return false;
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= 64 && !/[\r\n]/.test(trimmed);
+}
+function languageLabel(value) {
+  return LANGUAGE_NAMES[value] ?? String(value).trim();
+}
+const PROVIDERS = new Set([
+  "index-translate",
+  "google-free",
+  "deepl",
+  "google",
+  "azure",
+  "tencent",
+  "deeplx",
+  "llm",
+]);
 /** Keep in sync with DEFAULT_TRANSLATION_PROMPT in apps/desktop/src/features/translation. */
 export const DEFAULT_TRANSLATION_PROMPT =
   "You are a professional academic translator. Translate the excerpt from {source} into {target}. Preserve meaning, technical terms, numbers, formulas and paragraph structure.";
@@ -30,8 +50,8 @@ export function translationPrompt(config) {
     throw new Error("TRANSLATION_CONFIG");
   const template = config.prompt?.trim() || DEFAULT_TRANSLATION_PROMPT;
   const filled = template
-    .replaceAll("{source}", LANGUAGE_NAMES[config.source])
-    .replaceAll("{target}", LANGUAGE_NAMES[config.target]);
+    .replaceAll("{source}", languageLabel(config.source))
+    .replaceAll("{target}", languageLabel(config.target));
   return `${filled}\n\n${PROMPT_GUARD}`;
 }
 const hash = (value) => createHash("sha256").update(value).digest("hex");
@@ -52,6 +72,7 @@ export function validatedEndpoint(config) {
     throw new Error("TRANSLATION_CONFIG");
   const endpoint = url.toString().replace(/\/+$/, "");
   const fixed = {
+    "index-translate": "https://index-translate.bilibili.com/v1",
     google: "https://translation.googleapis.com",
     tencent: "https://tmt.tencentcloudapi.com",
     azure: "https://api.cognitive.microsofttranslator.com",
@@ -162,9 +183,9 @@ export async function translate(request, dependencies = {}) {
   if (
     !config ||
     !PROVIDERS.has(config.provider) ||
-    !LANGUAGES.has(config.source) ||
-    !LANGUAGES.has(config.target) ||
-    config.source === config.target ||
+    !validLanguage(config.provider, config.source) ||
+    !validLanguage(config.provider, config.target) ||
+    config.source.trim().toLowerCase() === config.target.trim().toLowerCase() ||
     typeof text !== "string" ||
     !text.trim()
   )
@@ -309,8 +330,13 @@ export async function translate(request, dependencies = {}) {
     }
     translated = result.join("\n");
   } else {
-    if (typeof config.model !== "string" || !config.model.trim())
-      throw new Error("TRANSLATION_CONFIG");
+    const modelName =
+      typeof config.model === "string" && config.model.trim()
+        ? config.model.trim()
+        : config.provider === "index-translate"
+          ? "Index-Translate-35B-A3B"
+          : "";
+    if (!modelName) throw new Error("TRANSLATION_CONFIG");
     const data = await call(translationEndpoint(config), {
       method: "POST",
       headers: {
@@ -318,7 +344,7 @@ export async function translate(request, dependencies = {}) {
         ...(key ? { Authorization: `Bearer ${key}` } : {}),
       },
       body: JSON.stringify({
-        model: config.model.trim(),
+        model: modelName,
         max_tokens: 8192,
         messages: [
           { role: "system", content: translationPrompt(config) },

@@ -30,7 +30,7 @@ pub async fn translation_request(app: AppHandle, config: Value, text: String) ->
     }
     let provider = config.get("provider").and_then(Value::as_str).ok_or("TRANSLATION_CONFIG")?;
     let mut request = json!({"config": config, "text": text});
-    if provider != "google-free" {
+    if provider != "google-free" && provider != "index-translate" {
         for field in if provider == "tencent" { vec!["key", "secretId"] } else { vec!["key"] } {
             let scope = key_scope(&config, field)?;
             let key = super::agent_credentials::agent_api_key_read(app.clone(), scope).await

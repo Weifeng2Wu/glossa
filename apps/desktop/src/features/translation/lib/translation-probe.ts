@@ -53,7 +53,9 @@ async function probeChannel(
     // Yield once so a StrictMode cleanup or configuration edit can stop dispatch.
     await Promise.resolve();
     if (signal.aborted || !finish.isCurrent() || !isCurrent(config)) return;
-    await translateText(samples[config.source], config, signal);
+    const sample =
+      config.source in samples ? samples[config.source as keyof typeof samples] : samples.en;
+    await translateText(sample, config, signal);
   } catch (error) {
     finish(
       signal.aborted ? "idle" : "failed",

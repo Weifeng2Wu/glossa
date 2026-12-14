@@ -1255,15 +1255,16 @@ export const ko: TranslationDictionary = {
     groups: {
       free: "설정 불필요",
       service: "번역 API",
-      ai: "AI 번역",
+      ai: "LLM 번역",
     },
     providers: {
       deeplx: "DeepLX",
+      "index-translate": "Bilibili Index-Translate",
       "google-free": "Google",
       deepl: "DeepL API",
       azure: "Azure Translator",
       google: "Google Cloud",
-      llm: "AI 번역",
+      llm: "LLM 번역",
       tencent: "Tencent Cloud TMT",
     },
     status: {
@@ -1293,7 +1294,16 @@ export const ko: TranslationDictionary = {
     test: "지금 확인",
     testing: "확인 중…",
     modelTestHint:
-      "AI 번역은 확인할 때마다 요금이 부과되는 요청이므로 자동으로 확인하지 않습니다. 설정을 마친 후 지금 확인을 누르십시오.",
+      "LLM 번역은 확인할 때마다 요금이 부과되는 요청이므로 자동으로 확인하지 않습니다. 설정을 마친 후 지금 확인을 누르십시오.",
+    languagesHeading: "번역 언어",
+    connectionHeading: "연결 및 인증",
+    swapLanguages: "언어 전환",
+    customLanguage: "직접 입력…",
+    customLanguageInput: "사용자 지정 {field}",
+    customLanguagePlaceholder: "예: Thai, Vietnamese, Arabic, Portuguese",
+    customLanguageHint: "LLM 모드에서는 모든 언어를 직접 입력할 수 있습니다",
+    promptVariables: "변수:",
+    promptUnknownVar: "알 수 없는 변수 {token}",
     reset: "기본값 복원",
     resetTitle: "번역 기본 설정을 복원하시겠습니까?",
     resetMessage:

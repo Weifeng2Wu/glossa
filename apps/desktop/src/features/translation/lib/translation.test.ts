@@ -84,9 +84,9 @@ describe("translation configuration", () => {
     });
     expect(selectTranslationProvider(llm, "azure").region).toBe("eastasia");
   });
-  it("defaults to keyless Google without reading or writing any credential", async () => {
+  it("defaults to keyless Bilibili Index-Translate without reading or writing any credential", async () => {
     expect(readTranslationConfig()).toEqual(DEFAULT_TRANSLATION_CONFIG);
-    expect(DEFAULT_TRANSLATION_CONFIG.provider).toBe("google-free");
+    expect(DEFAULT_TRANSLATION_CONFIG.provider).toBe("index-translate");
     mock.invoke.mockResolvedValue(null);
     expect(await readTranslationKey(DEFAULT_TRANSLATION_CONFIG)).toBe("");
     await saveTranslationKey(DEFAULT_TRANSLATION_CONFIG, "test-only-unused");
@@ -133,10 +133,14 @@ describe("translation configuration", () => {
     expect(normalizeTranslationConfig({ ...ai, prompt: "x".repeat(5000) }).prompt).toHaveLength(
       TRANSLATION_PROMPT_LIMIT,
     );
-    // Only AI translation has a prompt.
-    expect(normalizeTranslationConfig({ ...DEFAULT_TRANSLATION_CONFIG, prompt: "x" }).prompt).toBe(
-      "",
-    );
+    // Non-LLM translation providers ignore custom prompts.
+    expect(
+      normalizeTranslationConfig({
+        ...DEFAULT_TRANSLATION_CONFIG,
+        provider: "google-free",
+        prompt: "x",
+      }).prompt,
+    ).toBe("");
   });
   it("keeps the default prompt identical to the one the runtime uses", () => {
     const runtime = readFileSync(
@@ -276,15 +280,16 @@ describe("translation configuration", () => {
           })
         : Promise.resolve(),
     );
-    saveTranslationConfig(DEFAULT_TRANSLATION_CONFIG);
+    const googleFree = selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, "google-free");
+    saveTranslationConfig(googleFree);
     const result = translateText("Hello");
     saveTranslationConfig({
-      ...DEFAULT_TRANSLATION_CONFIG,
+      ...googleFree,
       baseUrl: "https://translate.google.com/translate_a/single",
     });
     finish?.("stale");
     await result;
-    expect(readTranslationHealth(DEFAULT_TRANSLATION_CONFIG).status).toBe("idle");
+    expect(readTranslationHealth(googleFree).status).toBe("idle");
     const google = selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, "google");
     mock.invoke.mockResolvedValue("你好");
     await translateText("Hello", google);

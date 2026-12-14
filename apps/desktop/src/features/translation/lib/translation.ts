@@ -14,8 +14,17 @@ export const TRANSLATION_LANGUAGES = [
   "de",
   "es",
 ] as const;
-export type TranslationLanguage = (typeof TRANSLATION_LANGUAGES)[number];
+export type TranslationLanguage = (typeof TRANSLATION_LANGUAGES)[number] | (string & {});
+
+export function isPresetLanguage(value: string): value is (typeof TRANSLATION_LANGUAGES)[number] {
+  return (TRANSLATION_LANGUAGES as readonly string[]).includes(value);
+}
+
+export function isLlmTranslationProvider(provider: TranslationProvider): boolean {
+  return provider === "index-translate" || provider === "llm";
+}
 export type TranslationProvider =
+  | "index-translate"
   | "google-free"
   | "deepl"
   | "google"
@@ -38,6 +47,12 @@ export const TRANSLATION_PROVIDERS: Record<
     region: string;
   }
 > = {
+  "index-translate": {
+    group: "free",
+    baseUrl: "https://index-translate.bilibili.com/v1",
+    model: "Index-Translate-35B-A3B",
+    region: "",
+  },
   "google-free": {
     group: "free",
     baseUrl: "https://translate.googleapis.com/translate_a/single",
@@ -68,6 +83,7 @@ export const TRANSLATION_PROVIDERS: Record<
 };
 /** Common OpenAI-compatible endpoints, offered as suggestions for AI translation. */
 export const AI_TRANSLATION_ENDPOINTS = [
+  "https://index-translate.bilibili.com/v1",
   "https://api.openai.com/v1",
   "https://api.deepseek.com/v1",
   "https://dashscope.aliyuncs.com/compatible-mode/v1",
@@ -85,7 +101,7 @@ export const DEFAULT_TRANSLATION_PROMPT =
 export const TRANSLATION_PROMPT_LIMIT = 4000;
 export const TRANSLATION_PROFILE_STORAGE = "glossa-translation-profiles-v1";
 export function translationCredentialMode(provider: TranslationProvider) {
-  return provider === "google-free"
+  return provider === "google-free" || provider === "index-translate"
     ? "none"
     : ["deeplx", "llm"].includes(provider)
       ? "optional"
@@ -102,11 +118,11 @@ export type TranslationConfig = {
   prompt: string;
 };
 export const DEFAULT_TRANSLATION_CONFIG: TranslationConfig = {
-  provider: "google-free",
+  provider: "index-translate",
   source: "en",
   target: "zh-CN",
-  baseUrl: TRANSLATION_PROVIDERS["google-free"].baseUrl,
-  model: "",
+  baseUrl: TRANSLATION_PROVIDERS["index-translate"].baseUrl,
+  model: TRANSLATION_PROVIDERS["index-translate"].model,
   region: "",
   prompt: "",
 };
@@ -121,15 +137,23 @@ function normalizePrompt(value: unknown) {
 // Allowlist fields on both read and write: secrets must never enter settings storage.
 export function normalizeTranslationConfig(value: unknown): TranslationConfig {
   const data = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
-  const language = (input: unknown, fallback: TranslationLanguage) =>
-    TRANSLATION_LANGUAGES.find((item) => item === input) ?? fallback;
   const provider =
     (Object.keys(TRANSLATION_PROVIDERS) as TranslationProvider[]).find(
       (item) => item === data.provider,
     ) ?? DEFAULT_TRANSLATION_CONFIG.provider;
+  const known = provider === data.provider;
+  const allowCustom = known && isLlmTranslationProvider(provider);
+  const language = (input: unknown, fallback: (typeof TRANSLATION_LANGUAGES)[number]): string => {
+    if (typeof input !== "string") return fallback;
+    if (isPresetLanguage(input)) return input;
+    const trimmed = input
+      .trim()
+      .replace(/[\r\n]+/g, " ")
+      .slice(0, 64);
+    return allowCustom && trimmed ? trimmed : fallback;
+  };
   const preset = TRANSLATION_PROVIDERS[provider];
   // Retired/unknown providers migrate to keyless defaults, never their old endpoint/model.
-  const known = provider === data.provider;
   return {
     provider,
     source: language(data.source, "en"),
@@ -137,7 +161,7 @@ export function normalizeTranslationConfig(value: unknown): TranslationConfig {
     baseUrl: known && typeof data.baseUrl === "string" ? data.baseUrl : preset.baseUrl,
     model: known && typeof data.model === "string" ? data.model : preset.model,
     region: known && typeof data.region === "string" ? data.region : preset.region,
-    prompt: known && provider === "llm" ? normalizePrompt(data.prompt) : "",
+    prompt: known && allowCustom ? normalizePrompt(data.prompt) : "",
   };
 }
 export function readTranslationConfig(): TranslationConfig {
@@ -196,10 +220,13 @@ export function selectTranslationProvider(
 ): TranslationConfig {
   const saved = readTranslationProfiles()[provider];
   const preset = TRANSLATION_PROVIDERS[provider];
+  const allowCustom = isLlmTranslationProvider(provider);
+  const keepLang = (value: string, fallback: (typeof TRANSLATION_LANGUAGES)[number]) =>
+    isPresetLanguage(value) || allowCustom ? value : fallback;
   return {
     provider,
-    source: config.source,
-    target: config.target,
+    source: keepLang(config.source, "en"),
+    target: keepLang(config.target, "zh-CN"),
     baseUrl: saved?.baseUrl ?? preset.baseUrl,
     model: saved?.model ?? preset.model,
     region: saved?.region ?? preset.region,
@@ -218,7 +245,7 @@ export function translationEndpoint(config: TranslationConfig) {
     url.hash
   )
     throw new Error("TRANSLATION_CONFIG");
-  const fixed = ["google", "tencent", "azure"].includes(config.provider);
+  const fixed = ["index-translate", "google", "tencent", "azure"].includes(config.provider);
   if (
     fixed &&
     url.toString().replace(/\/+$/, "") !== TRANSLATION_PROVIDERS[config.provider].baseUrl

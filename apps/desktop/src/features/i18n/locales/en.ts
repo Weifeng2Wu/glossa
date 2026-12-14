@@ -1264,15 +1264,16 @@ export const en = {
     groups: {
       free: "No setup needed",
       service: "Translation APIs",
-      ai: "AI translation",
+      ai: "LLM translation",
     },
     providers: {
       deeplx: "DeepLX",
+      "index-translate": "Bilibili Index-Translate",
       "google-free": "Google",
       deepl: "DeepL API",
       azure: "Azure Translator",
       google: "Google Cloud",
-      llm: "AI translation",
+      llm: "LLM translation",
       tencent: "Tencent Cloud TMT",
     },
     status: {
@@ -1302,7 +1303,16 @@ export const en = {
     test: "Check now",
     testing: "Checking…",
     modelTestHint:
-      "Each check of AI translation is a billed request, so it is not checked automatically. Select Check now when the setup is complete.",
+      "Each check of LLM translation is a billed request, so it is not checked automatically. Select Check now when the setup is complete.",
+    languagesHeading: "Languages",
+    connectionHeading: "Connection & credentials",
+    swapLanguages: "Swap languages",
+    customLanguage: "Custom language…",
+    customLanguageInput: "Custom {field}",
+    customLanguagePlaceholder: "e.g. Thai, Vietnamese, Arabic, Portuguese",
+    customLanguageHint: "Supports any language via custom input",
+    promptVariables: "Variables:",
+    promptUnknownVar: "Unknown {token}",
     reset: "Restore defaults",
     resetTitle: "Restore translation defaults?",
     resetMessage:

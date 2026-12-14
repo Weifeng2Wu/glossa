@@ -18,6 +18,7 @@ const keys = new Set([
   "glossa-pdf-color-v1",
   "glossa-pdf-position-v1",
   "glossa-library-sort-v1",
+  "glossa-discover-key-guide-seen-v1",
   "glossa-export-style-v1",
   "glossa-writing-checks-v1",
   "glossa-embedding-v1",
@@ -106,6 +107,14 @@ export async function initializeAppStorage() {
   }
 }
 
+export function discardPendingStorage(): void {
+  if (timer) {
+    clearTimeout(timer);
+    timer = undefined;
+  }
+  pending.clear();
+}
+
 export async function flushAppStorage(): Promise<void> {
   if (timer) clearTimeout(timer);
   if (saving) await saving;
@@ -145,6 +154,10 @@ export const appStorage = {
     }
     if (!initialized) throw new Error("Application database is not ready.");
     cache.set(key, value);
+    if (!isOwnedStorageKey(key)) {
+      console.warn(`[appStorage] Ignoring unowned storage key: ${key}`);
+      return;
+    }
     pending.set(key, value);
     scheduleWrite();
   },
@@ -155,6 +168,10 @@ export const appStorage = {
     }
     if (!initialized) throw new Error("Application database is not ready.");
     cache.delete(key);
+    if (!isOwnedStorageKey(key)) {
+      console.warn(`[appStorage] Ignoring unowned storage key: ${key}`);
+      return;
+    }
     pending.set(key, null);
     scheduleWrite();
   },

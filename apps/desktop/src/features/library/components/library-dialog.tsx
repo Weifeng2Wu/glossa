@@ -11,11 +11,20 @@ type Props = {
   /** Controls under the title, such as tabs or a form. */
   toolbar?: ReactNode;
   footer?: ReactNode;
+  /** `"wide"` expands the dialog for multi-column discovery and abstract previews. */
+  size?: "default" | "wide";
   children: ReactNode;
 };
 
 /** The modal frame shared by the library's larger dialogs: title, scrolling body, footer. */
-export function LibraryDialog({ title, onClose, toolbar, footer, children }: Props) {
+export function LibraryDialog({
+  title,
+  onClose,
+  toolbar,
+  footer,
+  size = "default",
+  children,
+}: Props) {
   const { t } = useI18n();
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -36,7 +45,9 @@ export function LibraryDialog({ title, onClose, toolbar, footer, children }: Pro
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="motion-pop relative z-10 mx-4 flex max-h-[80vh] w-full max-w-2xl flex-col rounded-lg border border-border bg-background text-foreground shadow-2xl"
+        className={`motion-pop relative z-10 mx-4 flex w-full flex-col rounded-lg border border-border bg-background text-foreground shadow-2xl ${
+          size === "wide" ? "max-h-[86vh] max-w-4xl" : "max-h-[80vh] max-w-2xl"
+        }`}
       >
         <div className="space-y-3 border-b border-border px-5 py-4">
           <h3 id={titleId} className="text-sm font-medium">

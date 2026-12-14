@@ -4,6 +4,7 @@ import {
   ArrowClockwiseIcon,
   ArrowsClockwiseIcon,
   BooksIcon,
+  CompassIcon,
   DotsThreeIcon,
   FileArrowDownIcon,
   FirstAidKitIcon,
@@ -53,6 +54,7 @@ import type { LibraryController } from "../lib/use-library";
 import { storedZotero } from "../lib/zotero";
 import { AddReferenceDialog } from "./add-reference-dialog";
 import { CitationNetworkDialog } from "./citation-network-dialog";
+import { DiscoverDialog } from "./discover-dialog";
 import { FeedsDialog } from "./feeds-dialog";
 import { HealthDialog } from "./health-dialog";
 import { LibraryDetails } from "./library-details";
@@ -77,9 +79,11 @@ type Props = {
   onRevealFile?: (path: string) => void;
   /** Starts a new document, offered when the library has no manuscript to check against. */
   onNewDocument?: () => void;
+  /** Opens Settings on the Library tab (e.g. to configure OpenAlex / Semantic Scholar API keys). */
+  onOpenSettings?: () => void;
   /** A dialog asked for from elsewhere, e.g. the command palette; `nonce` repeats a request. */
   openRequest?: {
-    dialog?: "health" | "feeds" | "zotero";
+    dialog?: "discover" | "health" | "feeds" | "zotero";
     focus?: string;
     /** Show only the papers in this literature folder. */
     folder?: string;
@@ -107,6 +111,7 @@ export function LibrarySidebarPanel({
   onCite,
   onRevealFile,
   onNewDocument,
+  onOpenSettings,
   openRequest,
 }: Props) {
   const { t } = useI18n();
@@ -130,6 +135,7 @@ export function LibrarySidebarPanel({
   const [tagging, setTagging] = useState<LibraryItem | null>(null);
   const [filing, setFiling] = useState<LibraryItem | null>(null);
   const [network, setNetwork] = useState<LibraryItem | null>(null);
+  const [discoverOpen, setDiscoverOpen] = useState(false);
   const [feedsOpen, setFeedsOpen] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);
   const [zoteroOpen, setZoteroOpen] = useState(false);
@@ -142,6 +148,7 @@ export function LibrarySidebarPanel({
     setFilter(EMPTY_FILTER);
   }, [projectPath]);
   useEffect(() => {
+    if (openRequest?.dialog === "discover") setDiscoverOpen(true);
     if (openRequest?.dialog === "health") setHealthOpen(true);
     if (openRequest?.dialog === "feeds") setFeedsOpen(true);
     if (openRequest?.dialog === "zotero") setZoteroOpen(true);
@@ -275,8 +282,13 @@ export function LibrarySidebarPanel({
         onClick: () => setZoteroOpen(true),
       },
       {
-        label: t("library.feeds.title"),
+        label: t("library.discover.title"),
         separator: true,
+        icon: <CompassIcon size={16} />,
+        onClick: () => setDiscoverOpen(true),
+      },
+      {
+        label: t("library.feeds.title"),
         icon: <RssIcon size={16} />,
         onClick: () => setFeedsOpen(true),
       },
@@ -396,6 +408,9 @@ export function LibrarySidebarPanel({
               : undefined
           }
         />
+        <PanelAction label={t("library.discover.title")} onClick={() => setDiscoverOpen(true)}>
+          <CompassIcon className="size-4" aria-hidden="true" />
+        </PanelAction>
         <PanelAction label={t("library.importPdf")} disabled={!!busy} onClick={importPdfs}>
           <FileArrowDownIcon className="size-4" aria-hidden="true" />
         </PanelAction>
@@ -429,6 +444,13 @@ export function LibrarySidebarPanel({
             <button
               type="button"
               className="btn btn-sm btn-primary whitespace-nowrap"
+              onClick={() => setDiscoverOpen(true)}
+            >
+              {t("library.discover.title")}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary whitespace-nowrap"
               disabled={!!busy}
               onClick={importPdfs}
             >
@@ -740,6 +762,22 @@ export function LibrarySidebarPanel({
           onReplace={controller.replaceWith}
           onNewDocument={onNewDocument}
           onClose={() => setHealthOpen(false)}
+        />
+      )}
+      {discoverOpen && (
+        <DiscoverDialog
+          items={library.items}
+          busy={!!busy}
+          onAdd={(metadata, pdfUrl) => controller.addOnline(metadata, pdfUrl)}
+          onOpenSettings={
+            onOpenSettings
+              ? () => {
+                  setDiscoverOpen(false);
+                  onOpenSettings();
+                }
+              : undefined
+          }
+          onClose={() => setDiscoverOpen(false)}
         />
       )}
       {feedsOpen && projectPath && (

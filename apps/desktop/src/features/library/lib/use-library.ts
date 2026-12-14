@@ -12,6 +12,7 @@ import {
   addReference,
   appendReferences,
   attachmentPath,
+  downloadPdf,
   identifyPdf,
   importPdf,
   type ProjectFiles,
@@ -23,7 +24,8 @@ import {
   replaceMetadata,
   updateReference,
 } from "./actions";
-import type { PaperMetadata } from "./bibtex";
+import { citationKey, type PaperMetadata } from "./bibtex";
+import { resolvePaperPdfUrl } from "./discover";
 import { clearFullTextCache, containsAll, pdfFullText, snippet } from "./fulltext";
 import { type HealthReport, libraryHealth } from "./health";
 import { parseImport } from "./import-formats";
@@ -337,6 +339,33 @@ export function useLibrary({
     [run, snapshot, session, toast, t],
   );
 
+  /** Adds a discovered online paper and downloads its open-access PDF into `papers/` when reachable. */
+  const addOnline = useCallback(
+    (metadata: PaperMetadata, pdfUrl?: string) =>
+      run(t("library.adding"), async (project) => {
+        const resolvedUrl = resolvePaperPdfUrl({ metadata, pdfUrl });
+        let file: string | undefined;
+        if (resolvedUrl) {
+          setProgress({ session, label: t("library.downloadingPdf") });
+          const hint =
+            citationKey(metadata, new Set()) || metadata.arxiv.trim() || metadata.title.trim();
+          file = await downloadPdf(project.projectPath, resolvedUrl, hint).catch(() => undefined);
+          if (active.current !== session) return;
+        }
+        setProgress({ session, label: t("library.adding") });
+        const { library, sources } = snapshot();
+        const key = await addReference(project, library.items, sources.keys(), {
+          metadata,
+          file,
+        });
+        if (active.current !== session) return;
+        if (file) toast(t("library.addedWithPdf", { key }), "success");
+        else if (resolvedUrl) toast(t("library.addedMetadataOnly", { key }), "info");
+        else toast(t("library.added", { key }), "success");
+      }),
+    [run, snapshot, session, toast, t],
+  );
+
   /** Sets BibTeX fields on an entry; an empty value removes the field. */
   const update = useCallback(
     (item: LibraryItem, fields: Record<string, string>) =>
@@ -601,6 +630,7 @@ export function useLibrary({
     identify,
     importSources,
     add,
+    addOnline,
     update,
     remove,
     attach,

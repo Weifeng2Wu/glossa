@@ -38,6 +38,7 @@ const KEYS = new Set([
   "glossa-pdf-color-v1",
   "glossa-pdf-position-v1",
   "glossa-library-sort-v1",
+  "glossa-discover-key-guide-seen-v1",
   "glossa-export-style-v1",
   "glossa-writing-checks-v1",
   "glossa-embedding-v1",

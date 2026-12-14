@@ -3,6 +3,7 @@
 import {
   BooksIcon,
   CircleNotchIcon,
+  CompassIcon,
   FileArrowDownIcon,
   FilePlusIcon,
   FileTextIcon,
@@ -147,7 +148,7 @@ import { useTauriDaemon } from "@/lib/tauri";
 import { type ResizablePanel, usePanelResize } from "@/lib/use-panel-resize";
 import type { EditorSelection, PdfExcerpt, SelectionAttachment } from "@/types/editor-selection";
 
-type SettingsTab = "general" | "agent" | "translation" | "skills";
+type SettingsTab = "general" | "library" | "agent" | "translation" | "skills";
 
 const COMPACT_WIDTH = 1100;
 const REVIEWABLE = /(?:\.(tex|bib|cls|sty|md|txt|csv|excalidraw)|\.poster\.json)$/i;
@@ -1180,13 +1181,17 @@ export default function EditorPage() {
       setAskLibraryFolder(true);
   }, [hasImportedPapers, literature.asked, literature.folders.length]);
   const [libraryRequest, setLibraryRequest] = useState<{
-    dialog?: "health" | "feeds" | "zotero";
+    dialog?: "discover" | "health" | "feeds" | "zotero";
     focus?: string;
     folder?: string;
     nonce: number;
   } | null>(null);
   const openInLibrary = useCallback(
-    (request: { dialog?: "health" | "feeds" | "zotero"; focus?: string; folder?: string }) => {
+    (request: {
+      dialog?: "discover" | "health" | "feeds" | "zotero";
+      focus?: string;
+      folder?: string;
+    }) => {
       showSidebarTab("library");
       setLibraryRequest({ ...request, nonce: Date.now() });
     },
@@ -1256,6 +1261,7 @@ export default function EditorPage() {
         : []),
     ...(projectPath
       ? [
+          command("discoverLiterature", () => openInLibrary({ dialog: "discover" })),
           command("libraryHealth", () => openInLibrary({ dialog: "health" })),
           command("literatureFeeds", () => openInLibrary({ dialog: "feeds" })),
           command("checkRetractions", () => void library.checkTracking()),
@@ -1332,6 +1338,12 @@ export default function EditorPage() {
       keys: keys("quickOpen"),
       icon: <MagnifyingGlassIcon className={startIcon} />,
       run: () => setPalette("open"),
+    },
+    {
+      id: "discover",
+      label: t("workbench.commands.discoverLiterature"),
+      icon: <CompassIcon className={startIcon} />,
+      run: () => openInLibrary({ dialog: "discover" }),
     },
     {
       id: "import",
@@ -1445,6 +1457,16 @@ export default function EditorPage() {
         <div className="flex items-center justify-end gap-2">
           {projectPath && (
             <>
+              <Tooltip label={t("library.discover.title")}>
+                <button
+                  type="button"
+                  onClick={() => openInLibrary({ dialog: "discover" })}
+                  className="btn btn-sm btn-secondary flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <CompassIcon className="size-3.5" aria-hidden="true" />
+                  {t("library.discover.title")}
+                </button>
+              </Tooltip>
               <MainFileSwitcher
                 mainFile={mainFile}
                 texFiles={texFiles}
@@ -1613,6 +1635,7 @@ export default function EditorPage() {
                     onCite={cite}
                     onRevealFile={revealInTree}
                     onNewDocument={() => setCreateDialog("file")}
+                    onOpenSettings={() => setSettingsTab("library")}
                     openRequest={libraryRequest}
                   />
                 )}

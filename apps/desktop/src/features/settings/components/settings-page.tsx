@@ -32,7 +32,7 @@ import { type CloudBackupController, CloudBackupSettings } from "@/features/back
 import { CITATION_STYLES, isBuiltInStyle, storedStyle, storeStyle } from "@/features/export";
 import { GitHubAuthSettings, type GitSyncController, GitSyncSettings } from "@/features/git";
 import { useI18n } from "@/features/i18n";
-import { SemanticSearchSettings } from "@/features/library";
+import { DiscoveryApiSettings, SemanticSearchSettings } from "@/features/library";
 import {
   QUICK_START_STEP_IDS,
   QUICK_START_STEPS,
@@ -591,6 +591,13 @@ export function SettingsPage({
           options: CITATION_STYLES.map((style) => ({ value: style.id, label: style.label })),
         }),
       ],
+    },
+    {
+      id: "discoveryApi",
+      tab: "library",
+      title: t("library.discover.apiKeys.title"),
+      terms: ["OpenAlex", "Semantic Scholar", "API Key", t("library.discover.title")],
+      render: () => <DiscoveryApiSettings />,
     },
     {
       id: "semantic",

@@ -1,3 +1,4 @@
+export { DiscoveryApiSettings } from "./components/discovery-api-settings";
 export { libraryMenuItems } from "./components/library-menu";
 export { STATUS_DOT } from "./components/library-row";
 export { SemanticSearchSettings } from "./components/semantic-search-settings";

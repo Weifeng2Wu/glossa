@@ -176,6 +176,20 @@ export async function importPdf(projectPath: string, sourcePath: string): Promis
   return imported.relativePath;
 }
 
+/** Downloads an open-access PDF over HTTPS directly into the project's `papers/` folder. */
+export async function downloadPdf(
+  projectPath: string,
+  url: string,
+  filenameHint: string,
+): Promise<string> {
+  const imported = await invoke<{ relativePath: string }>("library_download_pdf", {
+    url,
+    filenameHint,
+    expectedProject: projectPath,
+  });
+  return imported.relativePath;
+}
+
 /** A project file's content, or `undefined` when it does not exist; other errors propagate. */
 export async function readIfExists(files: ProjectFiles, path: string): Promise<string | undefined> {
   try {

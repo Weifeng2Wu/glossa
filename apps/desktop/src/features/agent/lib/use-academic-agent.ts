@@ -22,6 +22,7 @@ import {
 import { readConfig } from "./academic-config";
 import type { ChatImage } from "./chat-input";
 import { prepareChatVision } from "./chat-vision";
+import { buildSharedMemoryPrompt, MEMORY_CHANGED_EVENT } from "./memory";
 import { withPaperContext } from "./paper-context";
 import { withSelectionContext } from "./selection-context";
 import { useAgentApiKey } from "./use-agent-api-key";
@@ -116,6 +117,13 @@ export function useAcademicAgent({
   const [working, setWorking] = useState(false);
   const [session, setSession] = useState<SessionResult | null>(null);
   const [configured, setConfigured] = useState("");
+  const [memoryVersion, setMemoryVersion] = useState(0);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onMemoryChanged = () => setMemoryVersion((value) => value + 1);
+    window.addEventListener(MEMORY_CHANGED_EVENT, onMemoryChanged);
+    return () => window.removeEventListener(MEMORY_CHANGED_EVENT, onMemoryChanged);
+  }, []);
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [permissions, setPermissions] = useState<EditPermission[]>([]);
   const [input, setInput] = useState("");
@@ -135,6 +143,7 @@ export function useAcademicAgent({
     apiKey,
     imageGenerationApiKey,
     webSearchApiKey,
+    memoryVersion,
   });
   const dirty = configured !== configuration;
   const settingsSaved =
@@ -560,8 +569,13 @@ export function useAcademicAgent({
       if (webSearchApiKeyLoading) throw new Error(t("agent.settings.keyLoading"));
       if (config.imageGeneration.model.trim() && imageGenerationApiKeyLoading)
         throw new Error(t("agent.settings.keyLoading"));
+      const memoryPrompt = buildSharedMemoryPrompt(directory);
+      const effectivePersonalPrompt = [config.personalPrompt, memoryPrompt]
+        .filter(Boolean)
+        .join("\n\n");
       const result = await requestOperation<SessionResult>("configure", {
         ...config,
+        personalPrompt: effectivePersonalPrompt,
         apiKey,
         imageGenerationApiKey,
         webSearchApiKey,

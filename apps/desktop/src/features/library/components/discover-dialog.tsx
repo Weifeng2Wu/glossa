@@ -14,6 +14,7 @@ import {
   PlusIcon,
   RssIcon,
   SparkleIcon,
+  TranslateIcon,
   WarningIcon,
 } from "@phosphor-icons/react";
 import { type FormEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
@@ -21,6 +22,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/features/i18n";
+import { readTranslationConfig, translateText, translationErrorKey } from "@/features/translation";
 import { citationKey, metadataFields, type PaperMetadata, serializeBibEntry } from "../lib/bibtex";
 import {
   ALL_CONFERENCE_PRESETS,
@@ -101,6 +103,11 @@ export function DiscoverDialog({
   const [tab, setTab] = useState<DiscoverTab>("conferences");
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [translations, setTranslations] = useState<
+    Record<string, { title?: string; abstract?: string; visible: boolean }>
+  >({});
+  const [translatingIds, setTranslatingIds] = useState<ReadonlySet<string>>(new Set());
+  const [translatingAll, setTranslatingAll] = useState(false);
   const [keys, setKeys] = useState<DiscoveryKeysStatus>({
     openalex: false,
     semanticscholar: false,
@@ -438,6 +445,83 @@ export function DiscoverDialog({
     void import("@tauri-apps/plugin-shell").then(({ open }) => open(url));
   };
 
+  const translatePaper = async (paper: DiscoverPaper) => {
+    const existing = translations[paper.id];
+    if (existing?.title && (!paper.abstract || existing.abstract)) {
+      setTranslations((prev) => ({
+        ...prev,
+        [paper.id]: { ...existing, visible: !existing.visible },
+      }));
+      return;
+    }
+    const config = readTranslationConfig();
+    setTranslatingIds((prev) => new Set(prev).add(paper.id));
+    try {
+      const titleText = existing?.title ?? (await translateText(paper.metadata.title, config));
+      const abstractText = paper.abstract
+        ? (existing?.abstract ?? (await translateText(paper.abstract, config)))
+        : undefined;
+      setTranslations((prev) => ({
+        ...prev,
+        [paper.id]: { title: titleText, abstract: abstractText, visible: true },
+      }));
+      if (paper.abstract) {
+        setExpandedAbstracts((prev) => new Set(prev).add(paper.id));
+      }
+    } catch (error) {
+      toast(t(translationErrorKey(error, config.provider)), "error");
+    } finally {
+      setTranslatingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(paper.id);
+        return next;
+      });
+    }
+  };
+
+  const translateVisibleTitles = async () => {
+    if (search.state !== "done" || translatingAll) return;
+    const pending = search.papers.filter((paper) => !translations[paper.id]?.title);
+    if (!pending.length) {
+      // Toggle visibility of all already-translated titles.
+      const anyHidden = search.papers.some((paper) => translations[paper.id]?.visible === false);
+      setTranslations((prev) => {
+        const next = { ...prev };
+        for (const paper of search.papers) {
+          const entry = next[paper.id];
+          if (entry) next[paper.id] = { ...entry, visible: anyHidden };
+        }
+        return next;
+      });
+      return;
+    }
+    const config = readTranslationConfig();
+    setTranslatingAll(true);
+    try {
+      const BATCH = 4;
+      for (let start = 0; start < pending.length; start += BATCH) {
+        const slice = pending.slice(start, start + BATCH);
+        const results = await Promise.all(
+          slice.map(async (paper) => ({
+            id: paper.id,
+            title: await translateText(paper.metadata.title, config),
+          })),
+        );
+        setTranslations((prev) => {
+          const next = { ...prev };
+          for (const item of results) {
+            next[item.id] = { ...next[item.id], title: item.title, visible: true };
+          }
+          return next;
+        });
+      }
+    } catch (error) {
+      toast(t(translationErrorKey(error, config.provider)), "error");
+    } finally {
+      setTranslatingAll(false);
+    }
+  };
+
   const activeFilterCount =
     (tab === "arxiv"
       ? arxivInclude.length + arxivExclude.length
@@ -623,6 +707,22 @@ export function DiscoverDialog({
                   {t("library.discover.openAccessOnly")}
                 </label>
               </>
+            )}
+
+            {search.state === "done" && search.papers.length > 0 && (
+              <button
+                type="button"
+                disabled={translatingAll}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-muted transition-colors duration-150 hover:bg-surface-secondary hover:text-foreground disabled:opacity-50"
+                onClick={() => void translateVisibleTitles()}
+              >
+                {translatingAll ? (
+                  <Spinner className="size-3.5" />
+                ) : (
+                  <TranslateIcon aria-hidden="true" className="size-3.5" />
+                )}
+                {t("library.discover.translateTitles")}
+              </button>
             )}
 
             {tab === "arxiv" && projectPath && (arxivInclude.length > 0 || query.trim()) && (
@@ -893,6 +993,8 @@ export function DiscoverDialog({
                   : paper.metadata.authors.slice(0, 4);
                 const hiddenAuthors = paper.metadata.authors.length - visibleAuthors.length;
                 const isAdding = addingId === paper.id;
+                const translated = translations[paper.id];
+                const isTranslating = translatingIds.has(paper.id);
 
                 return (
                   <li key={paper.id} className="px-2 py-2.5">
@@ -940,6 +1042,13 @@ export function DiscoverDialog({
                             </p>
                           )}
                         </div>
+
+                        {/* Translated title */}
+                        {translated?.visible && translated.title && (
+                          <p className="motion-fade text-xs font-medium leading-snug text-accent">
+                            {translated.title}
+                          </p>
+                        )}
 
                         {/* Metadata & badges */}
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
@@ -1003,14 +1112,38 @@ export function DiscoverDialog({
 
                         {/* Collapsible abstract */}
                         {abstractOpen && paper.abstract && (
-                          <p className="motion-fade rounded-md bg-surface-secondary/60 px-3 py-2 text-xs leading-relaxed text-muted">
-                            {paper.abstract}
-                          </p>
+                          <div className="motion-fade space-y-1.5 rounded-md bg-surface-secondary/60 px-3 py-2 text-xs leading-relaxed text-muted">
+                            <p>{paper.abstract}</p>
+                            {translated?.visible && translated.abstract && (
+                              <p className="border-t border-border pt-1.5 text-foreground">
+                                {translated.abstract}
+                              </p>
+                            )}
+                          </div>
                         )}
                       </div>
 
                       {/* Right action column */}
                       <div className="flex flex-shrink-0 items-center gap-1">
+                        <Tooltip label={t("library.discover.translatePaper")}>
+                          <button
+                            type="button"
+                            disabled={isTranslating}
+                            aria-label={t("library.discover.translatePaper")}
+                            className={`rounded-md p-1.5 transition-colors duration-150 hover:bg-surface-secondary disabled:opacity-50 ${
+                              translated?.visible
+                                ? "text-accent"
+                                : "text-muted hover:text-foreground"
+                            }`}
+                            onClick={() => void translatePaper(paper)}
+                          >
+                            {isTranslating ? (
+                              <Spinner className="size-3.5" />
+                            ) : (
+                              <TranslateIcon aria-hidden="true" className="size-3.5" />
+                            )}
+                          </button>
+                        </Tooltip>
                         {onAskAgent && (
                           <Tooltip label={t("library.discover.aiQuickRead")}>
                             <button

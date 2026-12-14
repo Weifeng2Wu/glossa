@@ -5,6 +5,7 @@ import {
   ArrowLeftIcon,
   ArrowsClockwiseIcon,
   BooksIcon,
+  BrainIcon,
   CloudArrowUpIcon,
   GearIcon,
   KeyboardIcon,
@@ -26,6 +27,7 @@ import {
   type AgentSelectionController,
   DEFAULT_ACADEMIC_CONFIG,
   type ExternalAgentController,
+  MemorySettings,
   SkillsSettings,
 } from "@/features/agent";
 import { type CloudBackupController, CloudBackupSettings } from "@/features/backup";
@@ -82,6 +84,7 @@ export type SettingsTabId =
   | "sync"
   | "shortcuts"
   | "agent"
+  | "memory"
   | "skills"
   | "updates";
 type SettingsCategory = Exclude<SettingsTabId, "editor">;
@@ -140,6 +143,7 @@ const NAV_GROUPS: readonly {
     id: "ai",
     items: [
       { id: "agent", icon: SparkleIcon },
+      { id: "memory", icon: BrainIcon },
       { id: "skills", icon: PuzzlePieceIcon },
     ],
   },
@@ -649,6 +653,13 @@ export function SettingsPage({
           },
         ]
       : []),
+    {
+      id: "memory",
+      tab: "memory",
+      title: t("agent.memory.title"),
+      terms: ["memory", "记忆", "background", "背景", t("agent.memory.title")],
+      render: () => <MemorySettings projectPath={gitSync?.projectPath} />,
+    },
     {
       id: "layout",
       tab: "agent",

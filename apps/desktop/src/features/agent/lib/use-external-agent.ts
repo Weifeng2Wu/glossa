@@ -231,9 +231,7 @@ export function useExternalAgent({
       } catch (caught) {
         saveQueue.current = Promise.resolve();
         if (typeof window !== "undefined")
-          window.dispatchEvent(
-            new CustomEvent("glossa-storage-error", { detail: String(caught) }),
-          );
+          window.dispatchEvent(new CustomEvent("glossa-storage-error", { detail: String(caught) }));
         setError(errorMessage(caught, translateRef.current));
       }
     };
@@ -549,7 +547,7 @@ export function useExternalAgent({
         : prepared.text;
       abort.signal.throwIfAborted();
       await client.prompt(
-        formatOnly ? promptText : sharedPrompt(sharedConfig, context.skills, promptText),
+        formatOnly ? promptText : sharedPrompt(sharedConfig, context.skills, promptText, directory),
         prepared.images,
       );
       if (!formatOnly) restoredContext.current = [];

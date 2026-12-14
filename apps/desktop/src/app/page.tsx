@@ -22,6 +22,7 @@ import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import {
   AcademicAgentPanel,
+  AgentChatActionsProvider,
   AgentReviewPanel,
   ExternalAgentPanel,
   useAcademicAgent,
@@ -148,7 +149,7 @@ import { useTauriDaemon } from "@/lib/tauri";
 import { type ResizablePanel, usePanelResize } from "@/lib/use-panel-resize";
 import type { EditorSelection, PdfExcerpt, SelectionAttachment } from "@/types/editor-selection";
 
-type SettingsTab = "general" | "library" | "agent" | "translation" | "skills";
+type SettingsTab = "general" | "library" | "agent" | "memory" | "translation" | "skills";
 
 const COMPACT_WIDTH = 1100;
 const REVIEWABLE = /(?:\.(tex|bib|cls|sty|md|txt|csv|excalidraw)|\.poster\.json)$/i;
@@ -1799,33 +1800,43 @@ export default function EditorPage() {
                 }}
                 className="flex flex-shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-background shadow-sm"
               >
-                {agentSelection.ready && agentSelection.selected !== "builtin" ? (
-                  <ExternalAgentPanel
-                    selections={selections}
-                    onRemoveSelection={removeSelection}
-                    onRevealSelection={revealSelection}
-                    agent={externalAgent}
-                    selected={agentSelection.selected}
-                    directory={projectPath ?? undefined}
-                    files={daemon.files}
-                    papers={library.library.items}
-                    skills={academicAgent.catalog.filter((skill) =>
-                      academicAgent.config.skillIds.includes(skill.id),
-                    )}
-                    enabledSkillIds={academicAgent.config.skillIds}
-                  />
-                ) : (
-                  <AcademicAgentPanel
-                    key={projectPath ?? "no-project"}
-                    selections={selections}
-                    onRemoveSelection={removeSelection}
-                    onRevealSelection={revealSelection}
-                    agent={academicAgent}
-                    files={daemon.files}
-                    papers={library.library.items}
-                    onOpenSettings={() => setSettingsTab("agent")}
-                  />
-                )}
+                <AgentChatActionsProvider
+                  value={{
+                    projectPath,
+                    libraryItems: library.library.items,
+                    libraryBusy: Boolean(library.busy),
+                    onAddPapers: (papers) => library.addOnlineBatch(papers),
+                    onOpenMemory: () => setSettingsTab("memory"),
+                  }}
+                >
+                  {agentSelection.ready && agentSelection.selected !== "builtin" ? (
+                    <ExternalAgentPanel
+                      selections={selections}
+                      onRemoveSelection={removeSelection}
+                      onRevealSelection={revealSelection}
+                      agent={externalAgent}
+                      selected={agentSelection.selected}
+                      directory={projectPath ?? undefined}
+                      files={daemon.files}
+                      papers={library.library.items}
+                      skills={academicAgent.catalog.filter((skill) =>
+                        academicAgent.config.skillIds.includes(skill.id),
+                      )}
+                      enabledSkillIds={academicAgent.config.skillIds}
+                    />
+                  ) : (
+                    <AcademicAgentPanel
+                      key={projectPath ?? "no-project"}
+                      selections={selections}
+                      onRemoveSelection={removeSelection}
+                      onRevealSelection={revealSelection}
+                      agent={academicAgent}
+                      files={daemon.files}
+                      papers={library.library.items}
+                      onOpenSettings={() => setSettingsTab("agent")}
+                    />
+                  )}
+                </AgentChatActionsProvider>
               </aside>
             </motion.div>
           )}

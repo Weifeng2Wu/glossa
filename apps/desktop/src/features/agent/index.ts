@@ -9,10 +9,12 @@ export const AcademicAgentPanel = dynamic(
 
 export { AcademicAgentSettings } from "./components/academic-agent-settings";
 export { AgentReviewPanel } from "./components/agent-review-panel";
+export { AgentChatActionsProvider } from "./components/chat-interactive-blocks";
 export {
   AgentSelectionSettings,
   ExternalAgentSettings,
 } from "./components/external-agent-settings";
+export { MemorySettings } from "./components/memory-settings";
 export { SkillsSettings } from "./components/skills-settings";
 export { useAgentReview } from "./lib/use-agent-review";
 export const ExternalAgentPanel = dynamic(

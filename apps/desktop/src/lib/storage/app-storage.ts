@@ -10,6 +10,7 @@ const keys = new Set([
   "rightPanelWidth",
   "terminalHeight",
   "glossa-agent-selection-v1",
+  "glossa-agent-memory-global-v1",
   "glossa-acp-consent-v1",
   "glossa-acp-model-v1",
   "glossa-layout-parser-v1",
@@ -29,6 +30,7 @@ const keys = new Set([
 ]);
 const prefixes = [
   "glossa-agent-config-v1:",
+  "glossa-agent-memory-project-v1:",
   "glossa-external-chat-v1:",
   "glossa-conversation-archive-v1:",
   "glossa-library-excluded-pdfs:",

@@ -10,6 +10,7 @@ import { createImageGenerationTool } from "./image-generation.mjs";
 import { digest, SkillLibrary } from "./library.mjs";
 import { changeMarketSkill, importSkill, marketCatalog } from "./market.mjs";
 import { createModelRuntime, listModels, resolveModel } from "./model.mjs";
+import { createPaperDiscoveryTool } from "./paper-discovery.mjs";
 import { ProjectPolicy } from "./policy.mjs";
 import { JsonlDecoder } from "./protocol.mjs";
 import { createPythonTool } from "./python.mjs";
@@ -219,6 +220,7 @@ async function main() {
     if (imageGenerationTool && model.input?.includes("image")) tools.push(imageGenerationTool);
     const webSearchTool = createWebSearchTool(command.webSearch, command.webSearchApiKey);
     if (webSearchTool) tools.push(webSearchTool);
+    tools.push(createPaperDiscoveryTool());
     if (allowRead)
       tools.push(
         sdk.createReadToolDefinition(project, {

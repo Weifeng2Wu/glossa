@@ -455,13 +455,14 @@ function NodeRenderer({ node, style }: NodeRendererProps<ArboristFileNode>) {
     node.data.type === "file" && /\.pdf$/i.test(node.data.name)
       ? pdfMetadata?.get(node.data.path)
       : undefined;
-  // Under its PDF the notes file needs no name of its own.
-  const label =
-    node.parent?.data.type === "file"
-      ? t("pdfReading.notesTitle")
-      : node.data.type === "file"
-        ? paper?.title || fileDisplayName(node.data.name)
-        : node.data.name;
+  // Under its PDF the notes file needs no name of its own; LaTeX build artifacts keep theirs.
+  const isPdfNotesChild =
+    node.parent?.data.type === "file" && /\.pdf$/i.test(node.parent.data.name);
+  const label = isPdfNotesChild
+    ? t("pdfReading.notesTitle")
+    : node.data.type === "file"
+      ? paper?.title || fileDisplayName(node.data.name)
+      : node.data.name;
   const tooltip = paper
     ? [
         paper.title,

@@ -1,13 +1,37 @@
-import { createCipheriv, createDecipheriv, createHash, pbkdf2Sync, randomBytes } from "node:crypto";
-import { mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  hkdfSync,
+  pbkdf2,
+  pbkdf2Sync,
+  randomBytes,
+} from "node:crypto";
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { AppDatabase } from "./storage.mjs";
 
-const MAGIC = Buffer.from("GLSE");
+const pbkdf2Async = promisify(pbkdf2);
+
+const MAGIC_V1 = Buffer.from("GLSE");
+const MAGIC_V2 = Buffer.from("GLS2");
 const PBKDF2_ITERATIONS = 210_000;
 const MAX_BLOB_BYTES = 128 * 1024 * 1024;
 const MAX_PROJECT_FILES = 10_000;
+const KV_PUSH_BATCH = 200;
+const DIFF_BATCH = 5000;
+const TRANSFER_CONCURRENCY = 4;
+const COMMIT_ATTEMPTS = 3;
+const PROJECT_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
+const HASH_RE = /^[a-f0-9]{64}$/;
+const TEMP_FILE_RE = /\.glossa-sync-[0-9a-f]{8}\.tmp$/;
+
+/** KV entry holding the account's encryption parameters (salt + key check), never a secret. */
+export const E2EE_PARAMS_KEY = "glossa-sync-e2ee-v1";
+const E2EE_CHECK_TEXT = "glossa-e2ee-check-v1";
 
 const IGNORED_DIRS = new Set([
   ".git",
@@ -20,7 +44,59 @@ const IGNORED_DIRS = new Set([
   "build",
   "out",
   "__pycache__",
+  ".mypy_cache",
+  ".pytest_cache",
+  ".ruff_cache",
 ]);
+
+const IGNORED_EXTENSIONS = new Set([
+  // ML weights, checkpoints & large binary datasets
+  ".pt",
+  ".pth",
+  ".ckpt",
+  ".safetensors",
+  ".onnx",
+  ".gguf",
+  ".h5",
+  ".hdf5",
+  ".parquet",
+  ".npz",
+  ".npy",
+  ".pkl",
+  ".pickle",
+  ".arrow",
+  ".feather",
+  // Archives & disk images
+  ".zip",
+  ".tar",
+  ".gz",
+  ".tgz",
+  ".bz2",
+  ".xz",
+  ".7z",
+  ".rar",
+  ".iso",
+  ".dmg",
+  // LaTeX build artifacts
+  ".aux",
+  ".bbl",
+  ".blg",
+  ".fls",
+  ".fdb_latexmk",
+  ".log",
+  ".out",
+  ".toc",
+  ".lof",
+  ".lot",
+  ".nav",
+  ".snm",
+  ".vrb",
+  ".xdv",
+  ".dvi",
+]);
+
+const IGNORED_MULTI_EXTENSIONS = [".synctex.gz", ".tar.gz", ".tar.bz2", ".tar.xz"];
+const DEFAULT_MAX_FILE_SIZE_MB = 50;
 
 const SYNCABLE_KEYS = new Set([
   "editor-settings",
@@ -51,29 +127,146 @@ function sha256Hex(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
-function deriveKey(passphrase, salt) {
-  return pbkdf2Sync(passphrase, salt, PBKDF2_ITERATIONS, 32, "sha256");
+// ---------------------------------------------------------------------------
+// Encryption
+// ---------------------------------------------------------------------------
+
+/**
+ * Account-wide end-to-end encryption.
+ *
+ * One random salt per account lives on the server (`E2EE_PARAMS_KEY`), so every device that
+ * knows the sync password derives the same key, whatever token it signs in with. The key is
+ * derived once per sync run (PBKDF2-SHA256, 210k iterations) and split with HKDF into an
+ * encryption key and a MAC key.
+ *
+ * Files use deterministic AES-256-GCM: the IV is an HMAC of the plaintext, so the same file
+ * always encrypts to the same blob. That keeps content addressing working (unchanged files
+ * are never uploaded again, identical files are stored once) at the cost of revealing which
+ * encrypted files are equal. Settings use a random IV.
+ */
+export class SyncCrypto {
+  constructor(masterKey) {
+    this.encKey = Buffer.from(hkdfSync("sha256", masterKey, Buffer.alloc(0), "glossa-enc-v2", 32));
+    this.macKey = Buffer.from(hkdfSync("sha256", masterKey, Buffer.alloc(0), "glossa-mac-v2", 32));
+    /** Short public fingerprint used to invalidate local caches when the key changes. */
+    this.fingerprint = createHmac("sha256", this.macKey)
+      .update("fingerprint")
+      .digest("hex")
+      .slice(0, 16);
+  }
+
+  static async derive(passphrase, saltB64, iterations = PBKDF2_ITERATIONS) {
+    const salt = Buffer.from(saltB64, "base64");
+    if (salt.byteLength < 16 || !Number.isInteger(iterations) || iterations < 100_000) {
+      throw new Error("SYNC_E2EE_PARAMS");
+    }
+    return new SyncCrypto(await pbkdf2Async(passphrase, salt, iterations, 32, "sha256"));
+  }
+
+  encryptText(plaintext) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", this.encKey, iv);
+    const ct = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+    return JSON.stringify({
+      v: 2,
+      iv: iv.toString("base64"),
+      tag: cipher.getAuthTag().toString("base64"),
+      ct: ct.toString("base64"),
+    });
+  }
+
+  decryptText(envelope) {
+    const env = typeof envelope === "string" ? JSON.parse(envelope) : envelope;
+    if (env?.v !== 2) throw new Error("SYNC_DECRYPT_FAILED");
+    try {
+      const decipher = createDecipheriv("aes-256-gcm", this.encKey, Buffer.from(env.iv, "base64"));
+      decipher.setAuthTag(Buffer.from(env.tag, "base64"));
+      return Buffer.concat([
+        decipher.update(Buffer.from(env.ct, "base64")),
+        decipher.final(),
+      ]).toString("utf8");
+    } catch {
+      throw new Error("SYNC_DECRYPT_FAILED");
+    }
+  }
+
+  encryptFile(buffer) {
+    const iv = createHmac("sha256", this.macKey).update(buffer).digest().subarray(0, 12);
+    const cipher = createCipheriv("aes-256-gcm", this.encKey, iv);
+    const ct = Buffer.concat([cipher.update(buffer), cipher.final()]);
+    return Buffer.concat([MAGIC_V2, iv, cipher.getAuthTag(), ct]);
+  }
+
+  decryptFile(buffer) {
+    if (buffer.byteLength < 32 || !buffer.subarray(0, 4).equals(MAGIC_V2)) {
+      throw new Error("SYNC_DECRYPT_FAILED");
+    }
+    try {
+      const decipher = createDecipheriv("aes-256-gcm", this.encKey, buffer.subarray(4, 16));
+      decipher.setAuthTag(buffer.subarray(16, 32));
+      return Buffer.concat([decipher.update(buffer.subarray(32)), decipher.final()]);
+    } catch {
+      throw new Error("SYNC_DECRYPT_FAILED");
+    }
+  }
 }
 
-/** Encrypts a UTF-8 string with AES-256-GCM using a PBKDF2-derived key. */
+/** Creates fresh account encryption parameters for a new sync password. */
+export async function createE2eeParams(passphrase) {
+  const salt = randomBytes(16).toString("base64");
+  const crypto = await SyncCrypto.derive(passphrase, salt);
+  return {
+    params: {
+      v: 2,
+      kdf: "pbkdf2-sha256",
+      iterations: PBKDF2_ITERATIONS,
+      salt,
+      check: crypto.encryptText(E2EE_CHECK_TEXT),
+    },
+    crypto,
+  };
+}
+
+/** Derives the key from stored parameters and confirms the password is the right one. */
+export async function openE2eeParams(params, passphrase) {
+  if (params?.v !== 2 || typeof params.salt !== "string") throw new Error("SYNC_E2EE_PARAMS");
+  const crypto = await SyncCrypto.derive(passphrase, params.salt, params.iterations);
+  try {
+    if (crypto.decryptText(params.check) === E2EE_CHECK_TEXT) return crypto;
+  } catch {}
+  throw new Error("SYNC_WRONG_PASSPHRASE");
+}
+
+// Version 1 formats: a fresh PBKDF2 salt per value. Still readable so data written by older
+// clients (including the token-derived "automatic" key) migrates on the next sync.
+const legacyKeys = new Map();
+function legacyKey(passphrase, salt) {
+  const id = `${salt.toString("hex")}:${sha256Hex(passphrase)}`;
+  let key = legacyKeys.get(id);
+  if (!key) {
+    key = pbkdf2Sync(passphrase, salt, PBKDF2_ITERATIONS, 32, "sha256");
+    legacyKeys.set(id, key);
+  }
+  return key;
+}
+
+/** Encrypts a UTF-8 string in the version 1 envelope (kept for compatibility tests). */
 export function encryptText(plaintext, passphrase) {
   const salt = randomBytes(16);
   const iv = randomBytes(12);
-  const key = deriveKey(passphrase, salt);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const cipher = createCipheriv("aes-256-gcm", legacyKey(passphrase, salt), iv);
   const ct = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  const tag = cipher.getAuthTag();
   return JSON.stringify({
     v: 1,
     alg: "A256GCM",
     salt: salt.toString("base64"),
     iv: iv.toString("base64"),
-    tag: tag.toString("base64"),
+    tag: cipher.getAuthTag().toString("base64"),
     ct: ct.toString("base64"),
   });
 }
 
-/** Decrypts a JSON AES-256-GCM envelope produced by `encryptText`. */
+/** Decrypts a version 1 JSON envelope. */
 export function decryptText(envelopeStr, passphrase) {
   if (!passphrase) throw new Error("SYNC_PASSPHRASE_REQUIRED");
   let env;
@@ -84,46 +277,108 @@ export function decryptText(envelopeStr, passphrase) {
   }
   if (env?.v !== 1 || env.alg !== "A256GCM") throw new Error("SYNC_DECRYPT_FAILED");
   try {
-    const key = deriveKey(passphrase, Buffer.from(env.salt, "base64"));
+    const key = legacyKey(passphrase, Buffer.from(env.salt, "base64"));
     const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(env.iv, "base64"));
     decipher.setAuthTag(Buffer.from(env.tag, "base64"));
-    const pt = Buffer.concat([decipher.update(Buffer.from(env.ct, "base64")), decipher.final()]);
-    return pt.toString("utf8");
+    return Buffer.concat([
+      decipher.update(Buffer.from(env.ct, "base64")),
+      decipher.final(),
+    ]).toString("utf8");
   } catch {
     throw new Error("SYNC_DECRYPT_FAILED");
   }
 }
 
-/** Encrypts raw binary bytes into a compact `GLSE` binary AES-256-GCM envelope. */
+/** Encrypts bytes in the version 1 `GLSE` envelope (kept for compatibility tests). */
 export function encryptBytes(buffer, passphrase) {
   const salt = randomBytes(16);
   const iv = randomBytes(12);
-  const key = deriveKey(passphrase, salt);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const cipher = createCipheriv("aes-256-gcm", legacyKey(passphrase, salt), iv);
   const ct = Buffer.concat([cipher.update(buffer), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return Buffer.concat([MAGIC, Buffer.from([1]), salt, iv, tag, ct]);
+  return Buffer.concat([MAGIC_V1, Buffer.from([1]), salt, iv, cipher.getAuthTag(), ct]);
 }
 
-/** Decrypts a `GLSE` binary AES-256-GCM envelope produced by `encryptBytes`. */
+/** Decrypts a version 1 `GLSE` envelope. */
 export function decryptBytes(buffer, passphrase) {
   if (!passphrase) throw new Error("SYNC_PASSPHRASE_REQUIRED");
-  if (buffer.byteLength < 49 || !buffer.subarray(0, 4).equals(MAGIC) || buffer[4] !== 1) {
+  if (buffer.byteLength < 49 || !buffer.subarray(0, 4).equals(MAGIC_V1) || buffer[4] !== 1) {
     throw new Error("SYNC_DECRYPT_FAILED");
   }
   try {
-    const salt = buffer.subarray(5, 21);
-    const iv = buffer.subarray(21, 33);
-    const tag = buffer.subarray(33, 49);
-    const ct = buffer.subarray(49);
-    const key = deriveKey(passphrase, salt);
-    const decipher = createDecipheriv("aes-256-gcm", key, iv);
-    decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(ct), decipher.final()]);
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      legacyKey(passphrase, buffer.subarray(5, 21)),
+      buffer.subarray(21, 33),
+    );
+    decipher.setAuthTag(buffer.subarray(33, 49));
+    return Buffer.concat([decipher.update(buffer.subarray(49)), decipher.final()]);
   } catch {
     throw new Error("SYNC_DECRYPT_FAILED");
   }
 }
+
+/** Everything a sync run can decrypt with: the account key plus legacy passphrases. */
+class Keyring {
+  constructor(crypto, legacyPassphrases) {
+    this.crypto = crypto;
+    this.legacy = legacyPassphrases.filter(Boolean);
+  }
+
+  get encrypted() {
+    return Boolean(this.crypto);
+  }
+
+  get mode() {
+    return this.crypto ? `e2ee:${this.crypto.fingerprint}` : "plain";
+  }
+
+  /** Bytes stored on the server for a local file. */
+  sealFile(buffer) {
+    return this.crypto ? this.crypto.encryptFile(buffer) : buffer;
+  }
+
+  /** Returns the plaintext, or null when no key on this device can open it. */
+  openFile(buffer, encrypted) {
+    if (!encrypted) return buffer;
+    try {
+      if (buffer.subarray(0, 4).equals(MAGIC_V2))
+        return this.crypto ? this.crypto.decryptFile(buffer) : null;
+      for (const passphrase of this.legacy) {
+        try {
+          return decryptBytes(buffer, passphrase);
+        } catch {}
+      }
+    } catch {}
+    return null;
+  }
+
+  sealText(value) {
+    return this.crypto ? this.crypto.encryptText(value) : value;
+  }
+
+  openText(value, encrypted) {
+    if (!encrypted) return value;
+    let env;
+    try {
+      env = JSON.parse(value);
+    } catch {
+      return null;
+    }
+    try {
+      if (env?.v === 2) return this.crypto ? this.crypto.decryptText(env) : null;
+      for (const passphrase of this.legacy) {
+        try {
+          return decryptText(value, passphrase);
+        } catch {}
+      }
+    } catch {}
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// HTTP
+// ---------------------------------------------------------------------------
 
 function normalizeWorkerUrl(raw) {
   const trimmed = String(raw ?? "")
@@ -145,295 +400,822 @@ function normalizeWorkerUrl(raw) {
   return url.toString().replace(/\/+$/, "");
 }
 
-async function apiJson(baseUrl, token, pathname, options = {}) {
-  const response = await fetch(`${baseUrl}${pathname}`, {
-    ...options,
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.body && typeof options.body === "string"
-        ? { "Content-Type": "application/json" }
-        : {}),
-      ...(options.headers ?? {}),
-    },
-    signal: AbortSignal.timeout(45_000),
-  });
-  if (response.status === 401) throw new Error("SYNC_UNAUTHORIZED");
-  if (response.status === 413) throw new Error("SYNC_QUOTA_EXCEEDED");
-  if (!response.ok) throw new Error(`SYNC_HTTP_${response.status}`);
-  return response.json();
-}
+class Api {
+  constructor(baseUrl, token) {
+    this.baseUrl = baseUrl;
+    this.token = token;
+  }
 
-function safeRelativePath(rel) {
-  if (!rel || rel.length > 1024 || rel.includes("\\") || rel.startsWith("/")) return false;
-  return rel
-    .split("/")
-    .every((part) => part && part !== "." && part !== ".." && !IGNORED_DIRS.has(part));
-}
-
-async function resolveProjectId(projectPath) {
-  const metaDir = path.join(projectPath, ".glossa");
-  const metaFile = path.join(metaDir, "project.json");
-  try {
-    const parsed = JSON.parse(await readFile(metaFile, "utf8"));
-    if (typeof parsed?.id === "string" && /^[a-zA-Z0-9_-]{4,80}$/.test(parsed.id)) {
-      return parsed.id;
+  async request(pathname, options = {}, { allow = [] } = {}) {
+    let response;
+    try {
+      response = await fetch(`${this.baseUrl}${pathname}`, {
+        ...options,
+        headers: {
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
+          ...(typeof options.body === "string" ? { "Content-Type": "application/json" } : {}),
+          ...(options.headers ?? {}),
+        },
+        signal: AbortSignal.timeout(options.timeout ?? 60_000),
+      });
+    } catch {
+      throw new Error("SYNC_NETWORK");
     }
-  } catch {}
-  await mkdir(metaDir, { recursive: true });
-  const id = `proj_${randomBytes(12).toString("hex")}`;
-  await writeFile(metaFile, `${JSON.stringify({ id }, null, 2)}\n`, "utf8");
-  return id;
+    if (allow.includes(response.status)) return response;
+    if (response.status === 401) throw new Error("SYNC_UNAUTHORIZED");
+    if (response.status === 413) throw new Error("SYNC_QUOTA_EXCEEDED");
+    if (!response.ok) throw new Error(`SYNC_HTTP_${response.status}`);
+    return response;
+  }
+
+  async json(pathname, options, opts) {
+    const response = await this.request(pathname, options, opts);
+    return { status: response.status, body: await response.json() };
+  }
 }
 
-async function scanProjectFiles(root, current = root, out = []) {
-  const entries = await readdir(current, { withFileTypes: true });
-  for (const entry of entries) {
-    if (out.length >= MAX_PROJECT_FILES) break;
-    if (entry.isSymbolicLink()) continue;
-    const full = path.join(current, entry.name);
-    if (entry.isDirectory()) {
-      if (IGNORED_DIRS.has(entry.name)) continue;
-      await scanProjectFiles(root, full, out);
-    } else if (entry.isFile()) {
-      const info = await stat(full);
-      if (info.size > MAX_BLOB_BYTES) continue;
-      const rel = path.relative(root, full).split(path.sep).join("/");
-      if (!safeRelativePath(rel)) continue;
-      out.push({ path: rel, full, size: info.size, mtime: Math.floor(info.mtimeMs) });
+// ---------------------------------------------------------------------------
+// Local sync state (per machine, kept in the app database)
+// ---------------------------------------------------------------------------
+
+function readRecord(db, namespace, key) {
+  const row = db.db
+    .prepare("SELECT value FROM app_records WHERE namespace = ? AND key = ?")
+    .get(namespace, key);
+  if (!row) return null;
+  try {
+    return JSON.parse(row.value);
+  } catch {
+    return null;
+  }
+}
+
+function writeRecord(db, namespace, key, value) {
+  db.db
+    .prepare(
+      "INSERT INTO app_records (namespace, key, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(namespace, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    )
+    .run(namespace, key, JSON.stringify(value), Date.now());
+}
+
+// ---------------------------------------------------------------------------
+// KV pull and encryption setup
+// ---------------------------------------------------------------------------
+
+/**
+ * Pulls every KV change after `cursor`. Servers older than the `seq` cursor do not report
+ * `hasMore`; for them the cursor is ignored and the full set is pulled each time.
+ */
+async function pullKv(api, cursor) {
+  const changes = new Map();
+  let next = cursor;
+  let incremental = true;
+  for (let page = 0; page < 1000; page += 1) {
+    const { body } = await api.json(`/v1/sync/kv?since=${next}`);
+    for (const entry of Array.isArray(body.entries) ? body.entries : []) {
+      if (entry && typeof entry.key === "string") changes.set(entry.key, entry);
+    }
+    if (typeof body.hasMore !== "boolean") {
+      incremental = false;
+      break;
+    }
+    next = Number(body.cursor) || next;
+    if (!body.hasMore) break;
+  }
+  return { changes, cursor: incremental ? next : 0, incremental };
+}
+
+function parseParams(entry) {
+  if (!entry || entry.deleted || typeof entry.value !== "string") return null;
+  try {
+    return JSON.parse(entry.value);
+  } catch {
+    return null;
+  }
+}
+
+async function resolveKeyring({ api, state, changes, passphrase, legacy }) {
+  if (changes.has(E2EE_PARAMS_KEY)) state.e2ee = parseParams(changes.get(E2EE_PARAMS_KEY));
+  if (state.e2ee) {
+    if (!passphrase) throw new Error("SYNC_PASSPHRASE_REQUIRED");
+    return new Keyring(await openE2eeParams(state.e2ee, passphrase), legacy);
+  }
+  if (!passphrase) return new Keyring(null, legacy);
+
+  // First device with a password: publish the account's parameters, then read back which
+  // parameters won in case another device did the same at the same moment.
+  const created = await createE2eeParams(passphrase);
+  await api.json("/v1/sync/kv", {
+    method: "POST",
+    body: JSON.stringify({
+      entries: [
+        {
+          key: E2EE_PARAMS_KEY,
+          value: JSON.stringify(created.params),
+          encrypted: false,
+          updatedAt: Date.now(),
+        },
+      ],
+    }),
+  });
+  const { changes: after } = await pullKv(api, 0);
+  const winner = parseParams(after.get(E2EE_PARAMS_KEY)) ?? created.params;
+  state.e2ee = winner;
+  const crypto =
+    winner.salt === created.params.salt ? created.crypto : await openE2eeParams(winner, passphrase);
+  return new Keyring(crypto, legacy);
+}
+
+// ---------------------------------------------------------------------------
+// Settings: three-way merge against the state of the last successful sync
+// ---------------------------------------------------------------------------
+
+const textHash = (value) => sha256Hex(Buffer.from(value, "utf8"));
+
+async function syncSettings({ api, db, keyring, state, changes, now = Date.now() }) {
+  const local = new Map(
+    db.db
+      .prepare("SELECT key, value, updated_at FROM settings")
+      .all()
+      .filter((row) => isSyncableSettingKey(row.key))
+      .map((row) => [row.key, { value: row.value, updatedAt: Number(row.updated_at) || now }]),
+  );
+  const base = state.settings ?? {};
+  const nextBase = { ...base };
+  const applies = [];
+  const pushes = [];
+  let skipped = 0;
+
+  const remote = new Map();
+  for (const [key, entry] of changes) {
+    if (!isSyncableSettingKey(key)) continue;
+    if (entry.deleted) {
+      remote.set(key, { value: null, updatedAt: entry.updatedAt });
+      continue;
+    }
+    const value =
+      typeof entry.value === "string" ? keyring.openText(entry.value, entry.encrypted) : null;
+    if (value === null) {
+      skipped += 1; // Undecryptable here: leave the key alone on both sides.
+      continue;
+    }
+    remote.set(key, { value, updatedAt: entry.updatedAt });
+  }
+
+  const keys = new Set([...local.keys(), ...remote.keys(), ...Object.keys(base)]);
+  for (const key of keys) {
+    const l = local.get(key);
+    const r = remote.get(key);
+    const b = base[key]?.hash ?? null;
+    const lHash = l ? textHash(l.value) : null;
+    const rHash = r ? (r.value === null ? null : textHash(r.value)) : b;
+    const localChanged = lHash !== b;
+    const remoteChanged = r !== undefined && rHash !== b;
+
+    if (lHash === rHash) {
+      if (lHash === null) delete nextBase[key];
+      else nextBase[key] = { hash: lHash };
+      continue;
+    }
+    const localWins =
+      localChanged && (!remoteChanged || (l?.updatedAt ?? now) >= (r?.updatedAt ?? 0));
+    if (localWins) {
+      pushes.push({ key, value: l?.value ?? null, updatedAt: l ? l.updatedAt : now });
+    } else if (remoteChanged) {
+      applies.push([key, r.value]);
     }
   }
-  return out;
+
+  // Push local changes; the server answers with any entry it holds a newer write for.
+  let pushed = 0;
+  for (let start = 0; start < pushes.length; start += KV_PUSH_BATCH) {
+    const batch = pushes.slice(start, start + KV_PUSH_BATCH);
+    const { body } = await api.json("/v1/sync/kv", {
+      method: "POST",
+      body: JSON.stringify({
+        entries: batch.map((item) => ({
+          key: item.key,
+          value: item.value === null ? null : keyring.sealText(item.value),
+          encrypted: item.value !== null && keyring.encrypted,
+          updatedAt: Math.max(1, Math.floor(item.updatedAt)),
+          deleted: item.value === null,
+        })),
+      }),
+    });
+    const applied = new Set(Array.isArray(body.applied) ? body.applied : []);
+    for (const item of batch) {
+      if (!applied.has(item.key)) continue;
+      pushed += 1;
+      if (item.value === null) delete nextBase[item.key];
+      else nextBase[item.key] = { hash: textHash(item.value) };
+    }
+    for (const conflict of Array.isArray(body.conflicts) ? body.conflicts : []) {
+      const value = conflict.deleted
+        ? null
+        : keyring.openText(String(conflict.value ?? ""), conflict.encrypted);
+      if (!conflict.deleted && value === null) {
+        skipped += 1;
+        continue;
+      }
+      applies.push([conflict.key, value]);
+    }
+  }
+
+  let pulled = 0;
+  if (applies.length) {
+    db.transaction(() => {
+      for (const [key, value] of applies) {
+        try {
+          db.set(key, value);
+          if (value === null) delete nextBase[key];
+          else nextBase[key] = { hash: textHash(value) };
+          pulled += 1;
+        } catch {
+          skipped += 1; // A value this version cannot store; keep the old one.
+        }
+      }
+    });
+  }
+
+  state.settings = nextBase;
+  return { pushed, pulled, skipped };
 }
 
-function emitProgress(stage, current, total, percent) {
+// ---------------------------------------------------------------------------
+// Project files
+// ---------------------------------------------------------------------------
+
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+/** Whether a manifest path can be written safely inside the project on this platform. */
+export function safeRelativePath(rel, platform = process.platform) {
+  if (
+    typeof rel !== "string" ||
+    !rel ||
+    rel.length > 1024 ||
+    rel.includes("\\") ||
+    rel.startsWith("/")
+  ) {
+    return false;
+  }
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the point.
+  if (/[\u0000-\u001f]/.test(rel)) return false;
+  return rel.split("/").every((part) => {
+    if (!part || part === "." || part === ".." || IGNORED_DIRS.has(part)) return false;
+    if (platform === "win32") {
+      if (/[<>:"|?*]/.test(part) || /[. ]$/.test(part) || WINDOWS_RESERVED.test(part)) return false;
+    }
+    return true;
+  });
+}
+
+async function readProjectId(root) {
+  try {
+    const parsed = JSON.parse(await readFile(path.join(root, ".glossa", "project.json"), "utf8"));
+    if (typeof parsed?.id === "string" && PROJECT_ID_RE.test(parsed.id)) return parsed.id;
+  } catch {}
+  return null;
+}
+
+async function writeProjectId(root, id) {
+  await mkdir(path.join(root, ".glossa"), { recursive: true });
+  const file = path.join(root, ".glossa", "project.json");
+  let existing = {};
+  try {
+    existing = JSON.parse(await readFile(file, "utf8")) ?? {};
+  } catch {}
+  await writeFile(file, `${JSON.stringify({ ...existing, id }, null, 2)}\n`, "utf8");
+}
+
+/**
+ * The project's ID lives in `.glossa/project.json`. A folder without one (a fresh clone on a
+ * second machine) joins the cloud project of the same name when there is exactly one.
+ */
+async function resolveProjectId(api, root, name) {
+  const existing = await readProjectId(root);
+  if (existing) return { projectId: existing, adopted: false };
+  const { body } = await api.json("/v1/sync/projects");
+  const matches = (Array.isArray(body.projects) ? body.projects : []).filter(
+    (p) => p?.name === name && PROJECT_ID_RE.test(p.projectId ?? ""),
+  );
+  const projectId =
+    matches.length === 1 ? matches[0].projectId : `proj_${randomBytes(12).toString("hex")}`;
+  await writeProjectId(root, projectId);
+  return { projectId, adopted: matches.length === 1 };
+}
+
+function parseGlossaIgnore(text) {
+  const rules = [];
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const dirOnly = line.endsWith("/");
+    const pattern = (dirOnly ? line.slice(0, -1) : line).replace(/^\/+/, "");
+    if (!pattern) continue;
+    rules.push({ pattern, dirOnly });
+  }
+  return rules;
+}
+
+async function readGlossaIgnore(root) {
+  try {
+    return parseGlossaIgnore(await readFile(path.join(root, ".glossaignore"), "utf8"));
+  } catch {
+    return [];
+  }
+}
+
+function matchesIgnoreRule(rel, isDir, rule) {
+  if (rule.dirOnly && !isDir) {
+    return rel.startsWith(`${rule.pattern}/`) || rel.includes(`/${rule.pattern}/`);
+  }
+  const p = rule.pattern;
+  const base = path.posix.basename(rel);
+  if (p.startsWith("*.")) {
+    return base.toLowerCase().endsWith(p.slice(1).toLowerCase());
+  }
+  if (!p.includes("/")) {
+    return base === p || rel.split("/").includes(p);
+  }
+  return rel === p || rel.startsWith(`${p}/`);
+}
+
+export function shouldIgnoreProjectFile(rel, { includePdfs = true, ignoreRules = [] } = {}) {
+  const lower = rel.toLowerCase();
+  if (!includePdfs && lower.endsWith(".pdf")) return true;
+  if (IGNORED_MULTI_EXTENSIONS.some((ext) => lower.endsWith(ext))) return true;
+  const ext = path.posix.extname(lower);
+  if (ext && IGNORED_EXTENSIONS.has(ext)) return true;
+  if (ignoreRules.some((rule) => matchesIgnoreRule(rel, false, rule))) return true;
+  return false;
+}
+
+async function scanProjectFiles(
+  root,
+  { includePdfs = true, maxFileSizeBytes = MAX_BLOB_BYTES - 64 } = {},
+) {
+  const files = [];
+  const skipped = new Set();
+  const ignoreRules = await readGlossaIgnore(root);
+  const hardLimit = Math.min(MAX_BLOB_BYTES - 64, maxFileSizeBytes);
+  const walk = async (current) => {
+    for (const entry of await readdir(current, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue;
+      const full = path.join(current, entry.name);
+      const rel = path.relative(root, full).split(path.sep).join("/");
+      if (entry.isDirectory()) {
+        if (IGNORED_DIRS.has(entry.name)) continue;
+        if (ignoreRules.some((rule) => matchesIgnoreRule(rel, true, rule))) continue;
+        await walk(full);
+        continue;
+      }
+      if (!entry.isFile() || TEMP_FILE_RE.test(entry.name)) continue;
+      if (!safeRelativePath(rel)) continue;
+      if (shouldIgnoreProjectFile(rel, { includePdfs, ignoreRules })) {
+        skipped.add(rel); // Excluded by rule, but exists locally: never treat it as deleted.
+        continue;
+      }
+      const info = await lstat(full);
+      if (info.size > hardLimit) {
+        skipped.add(rel); // Too large to sync, but it exists: never treat it as deleted.
+        continue;
+      }
+      if (files.length >= MAX_PROJECT_FILES) throw new Error("SYNC_TOO_MANY_FILES");
+      files.push({ path: rel, full, size: info.size, mtime: Math.floor(info.mtimeMs) });
+    }
+  };
+  await walk(root);
+  return { files, skipped };
+}
+
+async function inProject(root, target) {
+  const parent = await realpath(path.dirname(target));
+  return parent === root || parent.startsWith(root + path.sep);
+}
+
+async function writeAtomic(root, rel, content) {
+  const target = path.join(root, ...rel.split("/"));
+  await mkdir(path.dirname(target), { recursive: true });
+  if (!(await inProject(root, target))) throw new Error("SYNC_UNSAFE_PATH");
+  const tmp = `${target}.glossa-sync-${randomBytes(4).toString("hex")}.tmp`;
+  await writeFile(tmp, content);
+  try {
+    await rename(tmp, target);
+  } catch (error) {
+    await rm(tmp, { force: true });
+    throw error;
+  }
+}
+
+/** Removed-by-another-device files go to `.glossa/sync-trash/` rather than away for good. */
+async function moveToTrash(root, rel, stamp) {
+  const source = path.join(root, ...rel.split("/"));
+  if (!(await inProject(root, source))) return;
+  const target = path.join(root, ".glossa", "sync-trash", stamp, ...rel.split("/"));
+  await mkdir(path.dirname(target), { recursive: true });
+  await rename(source, target);
+}
+
+function conflictPath(rel, taken, date = new Date()) {
+  const dot = rel.lastIndexOf(".");
+  const slash = rel.lastIndexOf("/");
+  const hasExt = dot > slash + 1;
+  const stem = hasExt ? rel.slice(0, dot) : rel;
+  const ext = hasExt ? rel.slice(dot) : "";
+  const day = date.toISOString().slice(0, 10);
+  for (let n = 1; ; n += 1) {
+    const candidate = `${stem} (cloud conflict ${day}${n > 1 ? ` ${n}` : ""})${ext}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+async function pool(items, worker, concurrency = TRANSFER_CONCURRENCY) {
+  let index = 0;
+  const run = async () => {
+    while (index < items.length) {
+      const item = items[index];
+      index += 1;
+      await worker(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, run));
+}
+
+function validRemoteEntry(file) {
+  return (
+    file &&
+    typeof file.path === "string" &&
+    typeof file.hash === "string" &&
+    HASH_RE.test(file.hash) &&
+    typeof file.size === "number"
+  );
+}
+
+async function syncProjectOnce({
+  api,
+  db,
+  keyring,
+  root,
+  projectId,
+  stateKey,
+  emit,
+  includePdfs = true,
+  maxFileSizeBytes = MAX_BLOB_BYTES - 64,
+}) {
+  const saved = readRecord(db, "cloud-sync-project", stateKey) ?? {};
+  const base = saved.files ?? {};
+  // Cache of "this file, at this size and mtime, seals to this hash" for the current key.
+  const cache = saved.cacheMode === keyring.mode ? (saved.cache ?? {}) : {};
+  const nextCache = {};
+
+  const { files: localFiles, skipped } = await scanProjectFiles(root, {
+    includePdfs,
+    maxFileSizeBytes,
+  });
+  emit("scan", localFiles.length, localFiles.length, 20);
+
+  const { body: remote } = await api.json(
+    `/v1/sync/projects/${encodeURIComponent(projectId)}/manifest`,
+  );
+  const remoteFiles = new Map();
+  const carried = []; // Remote entries this device cannot represent or excludes: kept untouched.
+  for (const file of Array.isArray(remote.files) ? remote.files : []) {
+    if (!validRemoteEntry(file)) continue;
+    if (
+      !safeRelativePath(file.path) ||
+      skipped.has(file.path) ||
+      shouldIgnoreProjectFile(file.path, { includePdfs })
+    ) {
+      carried.push(file);
+    } else {
+      remoteFiles.set(file.path, file);
+    }
+  }
+
+  // Hash local files, reusing the cache for files whose size and mtime did not change.
+  const local = new Map();
+  let done = 0;
+  for (const file of localFiles) {
+    const cached = cache[file.path];
+    let hash;
+    let size;
+    if (cached && cached.size === file.size && cached.mtime === file.mtime) {
+      ({ hash, sealedSize: size } = cached);
+    } else {
+      const sealed = keyring.sealFile(await readFile(file.full));
+      hash = sha256Hex(sealed);
+      size = sealed.byteLength;
+    }
+    nextCache[file.path] = { size: file.size, mtime: file.mtime, hash, sealedSize: size };
+    local.set(file.path, {
+      path: file.path,
+      hash,
+      size,
+      mtime: file.mtime,
+      encrypted: keyring.encrypted,
+      full: file.full,
+    });
+    done += 1;
+    if (done === localFiles.length || done % 10 === 0)
+      emit("prepare", done, localFiles.length, 20 + (done / localFiles.length) * 25);
+  }
+
+  const merged = new Map();
+  const nextBase = {};
+  const uploads = new Map(); // path -> local entry
+  const downloads = []; // { path, entry, target }
+  const trash = [];
+  const conflicts = [];
+  const taken = new Set([...local.keys(), ...remoteFiles.keys(), ...carried.map((f) => f.path)]);
+
+  const keepLocal = (p, l) => {
+    merged.set(p, l);
+    nextBase[p] = l.hash;
+  };
+  const keepRemote = (p, r) => {
+    merged.set(p, r);
+    nextBase[p] = r.hash;
+  };
+
+  for (const p of new Set([...local.keys(), ...remoteFiles.keys(), ...Object.keys(base)])) {
+    const l = local.get(p);
+    const r = remoteFiles.get(p);
+    const b = base[p] ?? null;
+    const lh = l?.hash ?? null;
+    const rh = r?.hash ?? null;
+
+    if (lh === rh) {
+      if (l) keepLocal(p, { ...r, ...l });
+    } else if (rh === b) {
+      // Only this device changed the file (or deleted it).
+      if (l) {
+        keepLocal(p, l);
+        uploads.set(p, l);
+      }
+    } else if (lh === b) {
+      // Only the cloud changed it.
+      if (r) downloads.push({ path: p, entry: r, mode: "replace" });
+      else trash.push(p);
+    } else if (!l) {
+      downloads.push({ path: p, entry: r, mode: "replace" });
+    } else if (!r) {
+      keepLocal(p, l);
+      uploads.set(p, l);
+    } else {
+      // Both sides changed: keep this device's file at its path; the cloud version is
+      // saved beside it unless the contents turn out to be identical.
+      keepLocal(p, l);
+      uploads.set(p, l);
+      downloads.push({ path: p, entry: r, mode: "conflict", local: l });
+    }
+  }
+
+  // Upload what the server does not have yet.
+  const uploadList = [...uploads.values()];
+  const needed = new Set();
+  for (let start = 0; start < uploadList.length; start += DIFF_BATCH) {
+    const hashes = uploadList.slice(start, start + DIFF_BATCH).map((f) => f.hash);
+    const { body } = await api.json(`/v1/sync/projects/${encodeURIComponent(projectId)}/diff`, {
+      method: "POST",
+      body: JSON.stringify({ hashes }),
+    });
+    for (const hash of Array.isArray(body.needed) ? body.needed : []) needed.add(hash);
+  }
+  const toSend = [];
+  for (const file of uploadList) {
+    if (!needed.has(file.hash)) continue;
+    needed.delete(file.hash); // identical files share one blob
+    toSend.push(file);
+  }
+  let uploaded = 0;
+  await pool(toSend, async (file) => {
+    const sealed = keyring.sealFile(await readFile(file.full));
+    if (sha256Hex(sealed) !== file.hash) throw new Error("SYNC_FILE_CHANGED");
+    await api.request(`/v1/sync/blobs/${file.hash}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "Content-Length": String(sealed.byteLength),
+      },
+      body: sealed,
+      timeout: 300_000,
+    });
+    uploaded += 1;
+    emit("upload", uploaded, toSend.length, 45 + (uploaded / toSend.length) * 35);
+  });
+
+  // Fetch remote versions. Nothing on disk changes until every download has succeeded.
+  const fetched = new Map();
+  let received = 0;
+  await pool(downloads, async (item) => {
+    const response = await api.request(`/v1/sync/blobs/${item.entry.hash}`, { timeout: 300_000 });
+    const sealed = Buffer.from(await response.arrayBuffer());
+    if (sha256Hex(sealed) !== item.entry.hash) throw new Error("SYNC_CORRUPT_BLOB");
+    fetched.set(item, keyring.openFile(sealed, item.entry.encrypted === true));
+    received += 1;
+    emit("download", received, downloads.length, 80 + (received / downloads.length) * 12);
+  });
+
+  let downloaded = 0;
+  let undecryptable = 0;
+  for (const item of downloads) {
+    const content = fetched.get(item);
+    const p = item.path;
+    if (item.mode === "replace") {
+      if (content === null) {
+        // No key here can open it: keep the cloud version listed, leave the local file.
+        undecryptable += 1;
+        merged.set(p, item.entry);
+        const l = local.get(p);
+        if (l) nextBase[p] = l.hash;
+        else delete nextBase[p];
+        continue;
+      }
+      await writeAtomic(root, p, content);
+      keepRemote(p, item.entry);
+      delete nextCache[p];
+      downloaded += 1;
+      continue;
+    }
+    // Conflict.
+    if (content?.equals(await readFile(item.local.full))) continue;
+    const copy = conflictPath(p, taken);
+    taken.add(copy);
+    merged.set(copy, { ...item.entry, path: copy, mtime: Date.now() });
+    if (content === null) {
+      // Not written here, so not part of this device's base: a device that can decrypt it
+      // downloads it later, and this one never mistakes its absence for a deletion.
+      undecryptable += 1;
+    } else {
+      await writeAtomic(root, copy, content);
+      nextBase[copy] = item.entry.hash;
+    }
+    conflicts.push(copy);
+  }
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  for (const p of trash) await moveToTrash(root, p, stamp);
+
+  emit("commit", 0, 1, 96);
+  const files = [...merged.values(), ...carried].map(({ full: _full, ...entry }) => entry);
+  const commit = await api.json(
+    `/v1/sync/projects/${encodeURIComponent(projectId)}/manifest`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        name: path.basename(root),
+        baseRevision: Number(remote.revision) || 0,
+        encrypted: keyring.encrypted,
+        files,
+      }),
+    },
+    { allow: [409] },
+  );
+  if (commit.status === 409) return { retry: true };
+
+  writeRecord(db, "cloud-sync-project", stateKey, {
+    revision: commit.body.revision,
+    files: nextBase,
+    cacheMode: keyring.mode,
+    cache: nextCache,
+  });
+  return {
+    retry: false,
+    result: {
+      projectId,
+      revision: commit.body.revision,
+      uploaded,
+      downloaded,
+      deleted: trash.length,
+      conflicts: conflicts.length,
+      undecryptable,
+      totalFiles: files.length,
+      encrypted: keyring.encrypted,
+    },
+  };
+}
+
+async function syncProject({
+  api,
+  db,
+  keyring,
+  projectPath,
+  baseUrl,
+  userId,
+  emit,
+  includePdfs = true,
+  maxFileSizeBytes = MAX_BLOB_BYTES - 64,
+}) {
+  if (!projectPath) throw new Error("SYNC_PROJECT");
+  const root = await realpath(projectPath);
+  const { projectId, adopted } = await resolveProjectId(api, root, path.basename(root));
+  const stateKey = JSON.stringify([baseUrl, userId, projectId]);
+  for (let attempt = 0; attempt < COMMIT_ATTEMPTS; attempt += 1) {
+    const outcome = await syncProjectOnce({
+      api,
+      db,
+      keyring,
+      root,
+      projectId,
+      stateKey,
+      emit,
+      includePdfs,
+      maxFileSizeBytes,
+    });
+    if (!outcome.retry) return { ...outcome.result, adopted };
+  }
+  throw new Error("SYNC_BUSY_PROJECT");
+}
+
+// ---------------------------------------------------------------------------
+// Entry point
+// ---------------------------------------------------------------------------
+
+function stderrProgress(stage, current, total, percent) {
   if (!process.stderr?.writable) return;
-  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  const clamped = Math.max(0, Math.min(100, Math.round(percent || 0)));
   process.stderr.write(
     `SYNC_PROGRESS:${JSON.stringify({ stage, current, total, percent: clamped })}\n`,
   );
 }
 
-export async function runCloudSync(request, databaseFile) {
+export async function runCloudSync(request, databaseFile, { onProgress = stderrProgress } = {}) {
   const baseUrl = normalizeWorkerUrl(request.workerUrl);
   const token = typeof request.token === "string" ? request.token.trim() : "";
-  const explicitPassphrase = typeof request.passphrase === "string" ? request.passphrase : "";
-  // Automatically enable client-side E2EE using a key derived from the raw sync token
-  // (the server only stores SHA-256(token), never the raw token).
-  const passphrase =
-    explicitPassphrase ||
-    (token && request.disableE2ee !== true ? `glossa-auto-e2ee-v1:${token}` : "");
-  const encrypted = Boolean(passphrase);
+  const passphrase = typeof request.passphrase === "string" ? request.passphrase : "";
+  const api = new Api(baseUrl, token);
 
   if (request.type === "test") {
-    const health = await apiJson(baseUrl, "", "/v1/health");
-    const me = token ? await apiJson(baseUrl, token, "/v1/auth/me") : null;
+    const { body: health } = await new Api(baseUrl, "").json("/v1/health");
+    const me = token ? (await api.json("/v1/auth/me")).body : null;
     return { ok: true, health, me };
   }
-
+  if (!["sync_settings", "sync_project", "sync_all"].includes(request.type)) {
+    throw new Error("SYNC_CONFIG");
+  }
   if (!token) throw new Error("SYNC_UNAUTHORIZED");
 
-  const syncSettings = async () => {
-    emitProgress("settings", 0, 1, 5);
-    const db = new AppDatabase(databaseFile);
-    try {
-      const localSettings = db.settings();
-      const now = Date.now();
-      const localEntries = Object.entries(localSettings)
-        .filter(([key]) => isSyncableSettingKey(key))
-        .map(([key, value]) => ({
-          key,
-          value: encrypted ? encryptText(value, passphrase) : value,
-          encrypted,
-          updatedAt: now,
-          deleted: false,
-        }));
+  const wantSettings = request.type !== "sync_project" && request.syncSettings !== false;
+  const wantProject =
+    request.type !== "sync_settings" &&
+    request.syncProject !== false &&
+    Boolean(request.projectPath);
 
-      let pushed = 0;
-      if (localEntries.length) {
-        const pushRes = await apiJson(baseUrl, token, "/v1/sync/kv", {
-          method: "POST",
-          body: JSON.stringify({ entries: localEntries }),
-        });
-        pushed = Array.isArray(pushRes.applied) ? pushRes.applied.length : 0;
-      }
-
-      const pullRes = await apiJson(baseUrl, token, "/v1/sync/kv?since=0");
-      const remoteEntries = Array.isArray(pullRes.entries) ? pullRes.entries : [];
-      let pulled = 0;
-      const updates = [];
-      for (const entry of remoteEntries) {
-        if (!entry || typeof entry.key !== "string" || !isSyncableSettingKey(entry.key)) continue;
-        if (entry.deleted) continue;
-        if (typeof entry.value !== "string") continue;
-        const plainValue = entry.encrypted ? decryptText(entry.value, passphrase) : entry.value;
-        if (localSettings[entry.key] !== plainValue) {
-          updates.push([entry.key, plainValue]);
-          pulled += 1;
-        }
-      }
-      if (updates.length) {
-        db.transaction(() => {
-          for (const [key, value] of updates) {
-            db.set(key, value);
-          }
-        });
-      }
-      emitProgress(
-        "settings",
-        1,
-        1,
-        request.syncProject !== false && request.projectPath ? 15 : 95,
-      );
-      return { pushed, pulled, encrypted, serverTime: pullRes.serverTime ?? Date.now() };
-    } finally {
-      db.close();
-    }
-  };
-
-  const syncProject = async () => {
-    const projectPath = typeof request.projectPath === "string" ? request.projectPath : "";
-    if (!projectPath) throw new Error("SYNC_PROJECT");
-    const root = await realpath(projectPath);
-    const projectId = await resolveProjectId(root);
-    const projectName = path.basename(root);
-
-    const localFiles = await scanProjectFiles(root);
-    emitProgress("scan", localFiles.length, localFiles.length, 20);
-    const remote = await apiJson(
-      baseUrl,
-      token,
-      `/v1/sync/projects/${encodeURIComponent(projectId)}/manifest`,
-    );
-    const remoteMap = new Map(
-      (Array.isArray(remote.files) ? remote.files : []).map((file) => [file.path, file]),
-    );
-    const localMap = new Map(localFiles.map((file) => [file.path, file]));
-
-    // Prepare local blobs for upload when new or newer than remote.
-    const toUpload = [];
-    const mergedFiles = [];
-    const totalLocal = localFiles.length;
-    let hashedCount = 0;
-    for (const file of localFiles) {
-      hashedCount += 1;
-      if (hashedCount === 1 || hashedCount === totalLocal || hashedCount % 5 === 0) {
-        const pct = 20 + (totalLocal > 0 ? (hashedCount / totalLocal) * 25 : 25);
-        emitProgress("prepare", hashedCount, totalLocal, pct);
-      }
-      const remoteEntry = remoteMap.get(file.path);
-      if (remoteEntry && remoteEntry.mtime > file.mtime + 2000) {
-        // Remote is strictly newer -> will download below.
-        continue;
-      }
-      const raw = await readFile(file.full);
-      const payload = encrypted ? encryptBytes(raw, passphrase) : raw;
-      const hash = sha256Hex(payload);
-      mergedFiles.push({
-        path: file.path,
-        hash,
-        size: payload.byteLength,
-        mtime: file.mtime,
-        encrypted,
-      });
-      if (!remoteEntry || remoteEntry.hash !== hash) {
-        toUpload.push({ hash, payload });
-      }
-    }
-
-    let uploaded = 0;
-    if (toUpload.length) {
-      const diffRes = await apiJson(
-        baseUrl,
-        token,
-        `/v1/sync/projects/${encodeURIComponent(projectId)}/diff`,
-        {
-          method: "POST",
-          body: JSON.stringify({ hashes: toUpload.map((item) => item.hash) }),
-        },
-      );
-      const needed = new Set(Array.isArray(diffRes.needed) ? diffRes.needed : []);
-      const uploadList = toUpload.filter((item) => needed.has(item.hash));
-      const totalUploads = uploadList.length;
-      for (const item of uploadList) {
-        await apiJson(baseUrl, token, `/v1/sync/blobs/${item.hash}`, {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/octet-stream",
-            "Content-Length": String(item.payload.byteLength),
-          },
-          body: item.payload,
-        });
-        uploaded += 1;
-        const pct = 45 + (totalUploads > 0 ? (uploaded / totalUploads) * 40 : 40);
-        emitProgress("upload", uploaded, totalUploads, pct);
-      }
-    }
-
-    // Download remote files that are missing locally or strictly newer than local.
-    let downloaded = 0;
-    const downloadList = [...remoteMap.entries()].filter(([relPath, remoteEntry]) => {
-      if (!safeRelativePath(relPath)) return false;
-      const localEntry = localMap.get(relPath);
-      return !(localEntry && remoteEntry.mtime <= localEntry.mtime + 2000);
+  const { body: me } = await api.json("/v1/auth/me");
+  const db = new AppDatabase(databaseFile);
+  try {
+    const stateKey = JSON.stringify([baseUrl, me.userId]);
+    const state = readRecord(db, "cloud-sync", stateKey) ?? { cursor: 0, settings: {}, e2ee: null };
+    onProgress("settings", 0, 1, 5);
+    const pulled = await pullKv(api, state.cursor ?? 0);
+    // Older clients encrypted with a key derived from the token; keep it for reading.
+    const keyring = await resolveKeyring({
+      api,
+      state,
+      changes: pulled.changes,
+      passphrase,
+      legacy: [passphrase, `glossa-auto-e2ee-v1:${token}`],
     });
-    const totalDownloads = downloadList.length;
-    for (const [relPath, remoteEntry] of downloadList) {
-      const response = await fetch(`${baseUrl}/v1/sync/blobs/${remoteEntry.hash}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(60_000),
-      });
-      if (!response.ok) continue;
-      const rawBytes = Buffer.from(await response.arrayBuffer());
-      const content = remoteEntry.encrypted ? decryptBytes(rawBytes, passphrase) : rawBytes;
-      const target = path.join(root, ...relPath.split("/"));
-      await mkdir(path.dirname(target), { recursive: true });
-      await writeFile(target, content);
-      mergedFiles.push(remoteEntry);
-      downloaded += 1;
-      const pct = 85 + (totalDownloads > 0 ? (downloaded / totalDownloads) * 10 : 10);
-      emitProgress("download", downloaded, totalDownloads, pct);
+
+    let settings = null;
+    if (wantSettings) {
+      settings = await syncSettings({ api, db, keyring, state, changes: pulled.changes });
+      settings.encrypted = keyring.encrypted;
+      settings.serverTime = Date.now();
+      // Only advance the cursor when the pulled changes were actually merged.
+      state.cursor = pulled.cursor;
     }
+    writeRecord(db, "cloud-sync", stateKey, state);
+    onProgress("settings", 1, 1, wantProject ? 15 : 95);
 
-    emitProgress("commit", 0, 1, 96);
-    const committed = await apiJson(
-      baseUrl,
-      token,
-      `/v1/sync/projects/${encodeURIComponent(projectId)}/manifest`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          name: projectName,
-          baseRevision: remote.revision ?? 0,
-          encrypted,
-          files: mergedFiles,
-        }),
-      },
-    );
+    const includePdfs = request.syncPdfs !== false;
+    const rawMaxMb =
+      typeof request.maxFileSizeMb === "number" &&
+      Number.isFinite(request.maxFileSizeMb) &&
+      request.maxFileSizeMb >= 0
+        ? request.maxFileSizeMb
+        : DEFAULT_MAX_FILE_SIZE_MB;
+    const maxFileSizeBytes =
+      rawMaxMb === 0 ? MAX_BLOB_BYTES - 64 : Math.floor(rawMaxMb * 1024 * 1024);
 
-    emitProgress("done", 1, 1, 100);
-    return {
-      projectId,
-      revision: committed.revision,
-      uploaded,
-      downloaded,
-      totalFiles: mergedFiles.length,
-      encrypted,
-    };
-  };
-
-  if (request.type === "sync_settings") {
-    return { ok: true, settings: await syncSettings() };
-  }
-  if (request.type === "sync_project") {
-    return { ok: true, project: await syncProject() };
-  }
-  if (request.type === "sync_all") {
-    const settings = request.syncSettings !== false ? await syncSettings() : null;
-    const project =
-      request.syncProject !== false && request.projectPath ? await syncProject() : null;
+    const project = wantProject
+      ? await syncProject({
+          api,
+          db,
+          keyring,
+          projectPath: request.projectPath,
+          baseUrl,
+          userId: me.userId,
+          emit: onProgress,
+          includePdfs,
+          maxFileSizeBytes,
+        })
+      : null;
+    onProgress("done", 1, 1, 100);
     return { ok: true, settings, project };
+  } finally {
+    db.close();
   }
-  throw new Error("SYNC_CONFIG");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

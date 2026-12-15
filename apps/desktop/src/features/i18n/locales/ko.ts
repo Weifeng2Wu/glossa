@@ -2,18 +2,18 @@ import type { TranslationDictionary } from "./en";
 
 export const ko: TranslationDictionary = {
   cloudSync: {
-    title: "Cloudflare 클라우드 동기화",
+    title: "클라우드 동기화",
     description:
-      "Cloudflare Workers + D1 + R2를 통해 설정, 공유 메모리, 구독 및 프로젝트 파일/PDF를 여러 기기에서 동기화합니다.",
+      "종단 간 암호화로 여러 기기 간 설정, 공유 메모리, 구독 및 프로젝트 파일을 동기화합니다. 공식 호스팅과 자체 호스팅을 모두 지원합니다.",
     serverMode: "동기화 서버 모드",
     modes: {
-      "self-hosted": "자체 호스팅 Worker",
+      "self-hosted": "자체 호스팅",
       official: "공식 호스팅",
     },
-    deployButton: "Worker 원클릭 배포",
+    deployButton: "자체 서버 원클릭 배포",
     openPortal: "클라우드 공간 관리",
     officialQuotaNote:
-      "공식 노드는 설정 및 공유 메모리 동기화용으로 100 MB 무료 공간을 제공합니다. 대용량 논문 프로젝트와 PDF는 자체 호스팅 Worker를 권장합니다.",
+      "공식 노드는 설정 및 공유 메모리 동기화용으로 100 MB 무료 공간을 제공합니다. 대용량 논문 프로젝트와 PDF는 자체 호스팅을 권장합니다.",
     progress: {
       settings: "설정 및 메모리 동기화 중…",
       scan: "프로젝트 파일 스캔 중…",
@@ -23,7 +23,7 @@ export const ko: TranslationDictionary = {
       commit: "동기화 매니페스트 커밋 중…",
       done: "동기화 완료",
     },
-    workerUrl: "Worker URL",
+    workerUrl: "서버 URL",
     token: "동기화 토큰 (Sync Token)",
     tokenPlaceholder: "SYNC_TOKEN 또는 개인 동기화 토큰 붙여넣기",
     showToken: "동기화 토큰 보기",
@@ -31,7 +31,8 @@ export const ko: TranslationDictionary = {
     copyToken: "동기화 토큰 복사",
     tokenCopied: "복사됨",
     syncPassword: "동기화 비밀번호",
-    syncPasswordPlaceholder: "기억하기 쉬운 비밀번호를 입력하면 여러 기기에서 자동 연동됩니다",
+    syncPasswordPlaceholder:
+      "선택 사항: 설정과 파일을 이 기기에서 암호화한 뒤 업로드합니다. 모든 기기에서 같은 비밀번호를 사용하십시오.",
     syncPasswordSaved: "동기화 비밀번호가 저장됨",
     showSyncPassword: "동기화 비밀번호 보기",
     hideSyncPassword: "동기화 비밀번호 숨기기",
@@ -42,9 +43,12 @@ export const ko: TranslationDictionary = {
     e2eeActive: "종단 간 암호화 활성",
     e2eeOff: "암호화 안 함",
     e2eeHint:
-      "암호문은 로컬에서 PBKDF2-SHA256 + AES-256-GCM 키 파생에만 사용되며 서버로 전송되지 않습니다.",
+      "암호문은 로컬에서 PBKDF2-SHA256 + AES-256-GCM 키 파생에만 사용되며 서버로 전송되지 않습니다. 단, 서버는 내용이 같은 파일을 구별할 수 있습니다.",
     syncSettings: "설정 및 공유 메모리 동기화",
-    syncProject: "현재 프로젝트 파일 및 PDF 동기화",
+    syncProject: "현재 프로젝트 파일 동기화",
+    syncPdfs: "PDF 논문 포함",
+    maxFileSize: "파일 크기 제한",
+    maxFileSizeHint: "모델 가중치, 압축 파일 및 LaTeX 빌드 임시 파일은 자동으로 제외됩니다.",
     test: "연결 테스트",
     syncNow: "지금 동기화",
     saved: "동기화 자격 증명을 저장했습니다.",
@@ -56,6 +60,24 @@ export const ko: TranslationDictionary = {
     settingsSummary: "설정: {pushed}개 전송, {pulled}개 수신",
     projectSummary: "파일: {uploaded}개 업로드, {downloaded}개 다운로드",
     failed: "동기화 실패: {error}",
+    conflictsSummary: "충돌한 파일 {count}개를 나란히 보관했습니다",
+    deletedSummary: "다른 기기에서 삭제된 파일 {count}개를 .glossa/sync-trash로 옮겼습니다",
+    skippedSummary: "이 기기에서 복호화할 수 없는 항목 {count}개",
+    errors: {
+      passphraseRequired:
+        "이 계정의 데이터는 종단 간 암호화되어 있습니다. 다른 기기에서 사용한 동기화 비밀번호를 입력하십시오.",
+      wrongPassphrase: "동기화 비밀번호가 이 계정을 암호화할 때 사용한 비밀번호와 다릅니다.",
+      unauthorized: "동기화 토큰이 유효하지 않거나 폐기되었습니다.",
+      quotaExceeded:
+        "클라우드 저장 공간이 가득 찼습니다. 계정 포털에서 프로젝트를 제거해 공간을 확보하십시오.",
+      network: "동기화 서버에 연결할 수 없습니다. Worker URL과 네트워크를 확인하십시오.",
+      tooManyFiles: "이 프로젝트는 파일이 10,000개를 넘어 동기화할 수 없습니다.",
+      busy: "다른 동기화가 진행 중입니다. 끝난 뒤 다시 시도하십시오.",
+      busyProject:
+        "다른 기기가 이 프로젝트를 계속 업데이트하고 있습니다. 잠시 후 다시 동기화하십시오.",
+      fileChanged: "업로드 중에 파일이 바뀌었습니다. 다시 동기화하십시오.",
+      corruptBlob: "서버에서 받은 파일이 손상되었습니다. 다시 동기화하십시오.",
+    },
   },
   cloudBackup: {
     title: "R2 / S3 백업",
@@ -2093,12 +2115,12 @@ export const ko: TranslationDictionary = {
       shellPathPlaceholder: "예: /bin/zsh 또는 pwsh.exe",
     },
     syncTabs: {
-      cloud: "Cloudflare 동기화",
+      cloud: "클라우드 동기화",
       cloudTag: "추천",
       git: "Git 동기화",
       snapshot: "S3 / R2 스냅샷",
       snapshotDesc:
-        "원시 S3 또는 R2 버킷으로 단방향 스냅샷을 아카이브하는 고급 기능입니다. 다중 기기 설정·메모리·프로젝트 동기화는 Cloudflare 동기화를 사용하세요.",
+        "원시 S3 또는 R2 버킷으로 단방향 스냅샷을 아카이브하는 고급 기능입니다. 다중 기기 설정·메모리·프로젝트 동기화는 클라우드 동기화를 사용하세요.",
     },
     gitSection: {
       title: "Git",

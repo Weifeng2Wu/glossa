@@ -6,16 +6,25 @@
   "description": "Cloudflare Workers + D1 + R2 sync backend for Glossa (self-hosted single-token & multi-user GitHub OAuth, with client-side E2EE support)",
   "scripts": {
     "dev": "wrangler dev",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build:web": "vite build --config web/vite.config.ts",
     "deploy": "wrangler deploy",
     "types": "wrangler types",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p web/tsconfig.json",
     "test": "node --test test/*.test.mjs",
     "db:migrate:local": "wrangler d1 migrations apply glossa-sync --local",
     "db:migrate:remote": "wrangler d1 migrations apply glossa-sync --remote"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260401.0",
+    "@phosphor-icons/react": "^2.1.10",
+    "@types/react": "^19.2.15",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.3.1",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6",
     "typescript": "^6.0.3",
+    "vite": "^8.4.2",
     "wrangler": "^4.14.0"
   }
 }

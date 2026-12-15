@@ -14,7 +14,7 @@ import {
 import { useEffect, useId, useState } from "react";
 import { SettingsSection } from "@/components/ui/settings-section";
 import { Spinner } from "@/components/ui/spinner";
-import { useI18n } from "@/features/i18n";
+import { type TranslationKey, useI18n } from "@/features/i18n";
 import {
   type CloudSyncConfig,
   type CloudSyncProgress,
@@ -46,9 +46,27 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
 }
 
+const SYNC_ERRORS: Record<string, TranslationKey> = {
+  SYNC_PASSPHRASE_REQUIRED: "cloudSync.errors.passphraseRequired",
+  SYNC_WRONG_PASSPHRASE: "cloudSync.errors.wrongPassphrase",
+  SYNC_UNAUTHORIZED: "cloudSync.errors.unauthorized",
+  SYNC_QUOTA_EXCEEDED: "cloudSync.errors.quotaExceeded",
+  SYNC_NETWORK: "cloudSync.errors.network",
+  SYNC_TOO_MANY_FILES: "cloudSync.errors.tooManyFiles",
+  SYNC_BUSY: "cloudSync.errors.busy",
+  SYNC_BUSY_PROJECT: "cloudSync.errors.busyProject",
+  SYNC_FILE_CHANGED: "cloudSync.errors.fileChanged",
+  SYNC_CORRUPT_BLOB: "cloudSync.errors.corruptBlob",
+};
+
 /** Cloudflare Workers + D1 + R2 sync settings supporting both Self-hosted and Official hosted servers, with optional E2EE. */
 export function CloudSyncSettings({ projectPath }: Props) {
   const { t } = useI18n();
+  const syncErrorText = (error: unknown) => {
+    const code = /SYNC_[A-Z_]+/.exec(String(error))?.[0];
+    const known = code ? SYNC_ERRORS[code] : undefined;
+    return known ? t(known) : t("cloudSync.failed", { error: String(error) });
+  };
   const id = useId();
   const [config, setConfig] = useState<CloudSyncConfig>(() => readCloudSyncConfig());
   const [tokenDraft, setTokenDraft] = useState("");
@@ -187,7 +205,7 @@ export function CloudSyncSettings({ projectPath }: Props) {
         text: t("cloudSync.connected", { user: `${user}${quota}` }),
       });
     } catch (error) {
-      setStatus({ ok: false, text: t("cloudSync.failed", { error: String(error) }) });
+      setStatus({ ok: false, text: syncErrorText(error) });
     } finally {
       setBusy(null);
     }
@@ -225,6 +243,8 @@ export function CloudSyncSettings({ projectPath }: Props) {
         projectPath,
         syncSettings: config.syncSettings,
         syncProject: config.syncProject,
+        syncPdfs: config.syncPdfs,
+        maxFileSizeMb: config.maxFileSizeMb,
       });
       setProgress({ stage: "done", current: 1, total: 1, percent: 100 });
       update({ lastSyncedAt: Date.now() });
@@ -244,13 +264,21 @@ export function CloudSyncSettings({ projectPath }: Props) {
             downloaded: res.project.downloaded,
           }),
         );
+        if (res.project.deleted) {
+          parts.push(t("cloudSync.deletedSummary", { count: res.project.deleted }));
+        }
+        if (res.project.conflicts) {
+          parts.push(t("cloudSync.conflictsSummary", { count: res.project.conflicts }));
+        }
       }
+      const skipped = (res.settings?.skipped ?? 0) + (res.project?.undecryptable ?? 0);
+      if (skipped) parts.push(t("cloudSync.skippedSummary", { count: skipped }));
       setStatus({
         ok: true,
         text: parts.length ? parts.join(" · ") : t("cloudSync.synced"),
       });
     } catch (error) {
-      setStatus({ ok: false, text: t("cloudSync.failed", { error: String(error) }) });
+      setStatus({ ok: false, text: syncErrorText(error) });
     } finally {
       unlisten?.();
       setBusy(null);
@@ -481,25 +509,63 @@ export function CloudSyncSettings({ projectPath }: Props) {
         </div>
 
         {/* Two independent sync scopes */}
-        <div className="flex flex-wrap items-center gap-4 pt-0.5 text-xs">
-          <label className="flex cursor-pointer items-center gap-1.5 text-foreground">
-            <input
-              type="checkbox"
-              checked={config.syncSettings}
-              onChange={(event) => update({ syncSettings: event.target.checked })}
-              className="accent-accent"
-            />
-            {t("cloudSync.syncSettings")}
-          </label>
-          <label className="flex cursor-pointer items-center gap-1.5 text-foreground">
-            <input
-              type="checkbox"
-              checked={config.syncProject}
-              onChange={(event) => update({ syncProject: event.target.checked })}
-              className="accent-accent"
-            />
-            {t("cloudSync.syncProject")}
-          </label>
+        <div className="space-y-2 pt-0.5 text-xs">
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="flex cursor-pointer items-center gap-1.5 text-foreground">
+              <input
+                type="checkbox"
+                checked={config.syncSettings}
+                onChange={(event) => update({ syncSettings: event.target.checked })}
+                className="accent-accent"
+              />
+              {t("cloudSync.syncSettings")}
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5 text-foreground">
+              <input
+                type="checkbox"
+                checked={config.syncProject}
+                onChange={(event) => update({ syncProject: event.target.checked })}
+                className="accent-accent"
+              />
+              {t("cloudSync.syncProject")}
+            </label>
+          </div>
+
+          {config.syncProject && (
+            <div className="space-y-1.5 rounded-md border border-border bg-surface-secondary/50 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex cursor-pointer items-center gap-1.5 text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={config.syncPdfs}
+                    onChange={(event) => update({ syncPdfs: event.target.checked })}
+                    className="accent-accent"
+                  />
+                  {t("cloudSync.syncPdfs")}
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor={`${id}-max-file`} className="text-[11px] text-muted">
+                    {t("cloudSync.maxFileSize")}
+                  </label>
+                  <select
+                    id={`${id}-max-file`}
+                    value={String(config.maxFileSizeMb)}
+                    onChange={(event) =>
+                      update({ maxFileSizeMb: Number.parseInt(event.target.value, 10) || 0 })
+                    }
+                    className="settings-control h-7 py-0 pl-2 pr-6 text-[11px]"
+                  >
+                    <option value="10">10 MB</option>
+                    <option value="25">25 MB</option>
+                    <option value="50">50 MB</option>
+                    <option value="100">100 MB</option>
+                    <option value="0">{t("cloudSync.unlimited")}</option>
+                  </select>
+                </div>
+              </div>
+              <p className="text-[11px] text-muted">{t("cloudSync.maxFileSizeHint")}</p>
+            </div>
+          )}
         </div>
 
         {/* Action buttons */}

@@ -1,17 +1,17 @@
 export const en = {
   cloudSync: {
-    title: "Cloudflare Sync",
+    title: "Cloud Sync",
     description:
-      "Sync settings, shared Agent memory, feeds, and project files/PDFs across devices via Cloudflare Workers + D1 + R2.",
+      "Sync settings, shared Agent memory, feeds, and project files across devices with end-to-end encryption — official hosted or self-hosted.",
     serverMode: "Sync server mode",
     modes: {
-      "self-hosted": "Self-hosted Worker",
+      "self-hosted": "Self-hosted",
       official: "Official hosted",
     },
-    deployButton: "Deploy your own Worker",
+    deployButton: "Deploy your own server",
     openPortal: "Manage Cloud Space",
     officialQuotaNote:
-      "Official node includes 100 MB free space, mainly for syncing settings & shared memory. Use Self-hosted Worker for large paper projects and PDFs.",
+      "Official node includes 100 MB free space, mainly for syncing settings & shared memory. Use Self-hosted for large paper projects and PDFs.",
     progress: {
       settings: "Syncing settings & memory…",
       scan: "Scanning project files…",
@@ -21,7 +21,7 @@ export const en = {
       commit: "Finalizing project snapshot…",
       done: "Sync complete",
     },
-    workerUrl: "Worker URL",
+    workerUrl: "Server URL",
     token: "Sync Token",
     tokenPlaceholder: "Paste your SYNC_TOKEN or personal token",
     showToken: "Show sync token",
@@ -29,7 +29,8 @@ export const en = {
     copyToken: "Copy sync token",
     tokenCopied: "Copied",
     syncPassword: "Sync Password",
-    syncPasswordPlaceholder: "Set a memorable password for multi-device GitHub sync",
+    syncPasswordPlaceholder:
+      "Optional — encrypts settings and files on this device. Use the same password on every device.",
     syncPasswordSaved: "Sync password saved locally",
     showSyncPassword: "Show sync password",
     hideSyncPassword: "Hide sync password",
@@ -40,9 +41,12 @@ export const en = {
     e2eeActive: "E2EE enabled",
     e2eeOff: "Plaintext sync",
     e2eeHint:
-      "Derived locally via PBKDF2-SHA256 + AES-256-GCM. The server never sees your passphrase or decrypted content.",
+      "Derived locally via PBKDF2-SHA256 + AES-256-GCM. The server never sees your passphrase or decrypted content, though it can tell when two files are identical.",
     syncSettings: "Sync settings & shared memory",
-    syncProject: "Sync current project files & PDFs",
+    syncProject: "Sync current project files",
+    syncPdfs: "Include PDF papers",
+    maxFileSize: "Max file size",
+    maxFileSizeHint: "ML weights, archives, and LaTeX build artifacts are skipped automatically.",
     test: "Test connection",
     syncNow: "Sync now",
     saved: "Sync credentials saved.",
@@ -54,6 +58,22 @@ export const en = {
     settingsSummary: "Settings: {pushed} pushed, {pulled} pulled",
     projectSummary: "Files: {uploaded} uploaded, {downloaded} downloaded",
     failed: "Sync failed: {error}",
+    conflictsSummary: "{count} conflicting files kept side by side",
+    deletedSummary: "{count} files removed elsewhere moved to .glossa/sync-trash",
+    skippedSummary: "{count} items could not be decrypted on this device",
+    errors: {
+      passphraseRequired:
+        "This account's data is end-to-end encrypted. Enter the sync password used on your other devices.",
+      wrongPassphrase: "The sync password does not match the one this account was encrypted with.",
+      unauthorized: "The sync token is not valid or has been revoked.",
+      quotaExceeded: "Cloud storage is full. Remove projects in the account portal to free space.",
+      network: "Could not reach the sync server. Check the Worker URL and your connection.",
+      tooManyFiles: "This project has more than 10,000 files, which is more than sync supports.",
+      busy: "Another sync is still running. Try again when it finishes.",
+      busyProject: "Another device kept updating this project. Sync again in a moment.",
+      fileChanged: "A file changed while it was being uploaded. Sync again.",
+      corruptBlob: "A file downloaded from the server was damaged. Sync again.",
+    },
   },
   cloudBackup: {
     title: "R2 / S3 backup",
@@ -2099,12 +2119,12 @@ export const en = {
       shellPathPlaceholder: "e.g. /bin/zsh or pwsh.exe",
     },
     syncTabs: {
-      cloud: "Cloudflare Sync",
+      cloud: "Cloud Sync",
       cloudTag: "Recommended",
       git: "Git / GitHub",
       snapshot: "S3 / R2 Snapshot",
       snapshotDesc:
-        "Advanced one-way point-in-time archival to a raw S3 or R2 bucket. For multi-device settings, memory, and project sync, use Cloudflare Sync.",
+        "Advanced one-way point-in-time archival to a raw S3 or R2 bucket. For multi-device settings, memory, and project sync, use Cloud Sync.",
     },
     gitSection: {
       title: "Git",

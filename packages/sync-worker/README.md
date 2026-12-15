@@ -7,6 +7,7 @@ Supports **both**:
 - **Mode B — Multi-User Hosted (GitHub OAuth)**: Set `GITHUB_CLIENT_ID` & `GITHUB_CLIENT_SECRET` to let multiple users sign in with GitHub, receive isolated per-user D1/R2 namespaces, and enforce per-user storage quotas.
 - **Hybrid (`AUTH_MODE="auto"`)**: Supports both simultaneously.
 - **Optional Client-Side E2EE**: When the user enters a Sync Passphrase in Glossa, all settings, shared memories, API keys, and project file blobs are encrypted locally with AES-256-GCM (PBKDF2-SHA256) before upload. Cloudflare D1 and R2 only store ciphertext.
+- **Web portal**: `/` (sign-in), `/account` (projects, devices, data & privacy) and `/admin` (server overview). It is a React single-page app in `web/`, built with Vite and served by Workers Static Assets; only `/v1/*` runs the worker.
 
 ## One-Click Deploy to Cloudflare Workers
 
@@ -43,8 +44,39 @@ npx wrangler d1 create glossa-sync
 npx wrangler r2 bucket create glossa-sync-blobs
 npx wrangler d1 migrations apply glossa-sync --remote
 npx wrangler secret put SYNC_TOKEN
-npx wrangler deploy
+npx wrangler deploy   # runs `pnpm run build:web` first (see "build" in wrangler.jsonc)
 ```
+
+## Developing the portal
+
+```bash
+cd packages/sync-worker
+pnpm db:migrate:local
+pnpm dev          # wrangler dev: API and built portal on http://127.0.0.1:8787
+pnpm dev:web      # Vite with hot reload on http://localhost:5173, proxying /v1 to wrangler dev
+pnpm typecheck    # worker and portal
+pnpm test
+```
+
+The portal's security headers (a strict CSP with no inline scripts or styles) live in
+`web/public/_headers`. Its strings are in `web/src/i18n/{en,zh,ko}.ts`; Chinese and Korean
+are type-checked against English, so a missing key fails `pnpm typecheck`.
+
+## Upgrading
+
+Apply new migrations before deploying a new version, or KV pulls fail on the missing
+`seq` column:
+
+```bash
+pnpm --filter @glossa/sync-worker db:migrate:remote
+```
+
+Blobs that no project manifest references any more are deleted 24 hours after upload
+(one hour when a project is removed from the portal), so they stop counting against the quota.
+
+Since the portal became a static app, `GET /` with `Accept: text/html` is answered by the
+assets, and the GitHub callback redirects to `/auth/done` with the result in the URL
+fragment instead of rendering a page. Deploy the worker and its assets together.
 
 ## API Overview
 
@@ -52,14 +84,14 @@ npx wrangler deploy
 | --- | --- | --- | --- |
 | `GET` | `/v1/health` | Public | Service status, auth mode (`single`/`multi`/`hybrid`), capabilities |
 | `GET` | `/v1/auth/github/start` | Public | Starts GitHub OAuth sign-in (Mode B) |
-| `GET` | `/v1/auth/github/callback` | Public | Exchanges OAuth code and issues a personal `glossa_...` sync token |
+| `GET` | `/v1/auth/github/callback` | Public | Exchanges the OAuth code, issues a personal `glossa_...` sync token and redirects to `/auth/done#…` (the token travels in the fragment, never in a request) |
 | `GET` | `/v1/auth/me` | Bearer | Current user identity and R2 storage quota usage |
 | `POST` | `/v1/auth/tokens` | Bearer (Multi) | Mint an additional personal sync token |
-| `GET` | `/v1/sync/kv?since=<ms>` | Bearer | Pull settings, shared memories, and feeds updated since cursor |
+| `GET` | `/v1/sync/kv?since=<cursor>` | Bearer | Pull settings, shared memories, and feeds changed after `cursor` (server-assigned sequence, not a timestamp); repeat while `hasMore` is true |
 | `POST` | `/v1/sync/kv` | Bearer | Push settings/memory updates with LWW (`updatedAt`) conflict detection |
 | `GET` | `/v1/sync/projects` | Bearer | List synced projects and quota usage |
 | `GET` | `/v1/sync/projects/:id/manifest` | Bearer | Pull latest file manifest for a project |
 | `POST` | `/v1/sync/projects/:id/manifest` | Bearer | Commit updated manifest (optimistic concurrency via `baseRevision`) |
 | `POST` | `/v1/sync/projects/:id/diff` | Bearer | Return SHA-256 hashes missing from R2 |
-| `PUT` | `/v1/sync/blobs/:hash` | Bearer | Stream content-addressed blob into R2 (deduplicated + quota-checked) |
+| `PUT` | `/v1/sync/blobs/:hash` | Bearer | Stream content-addressed blob into R2 (requires `Content-Length`; R2 verifies the SHA-256; deduplicated + quota-checked) |
 | `GET` | `/v1/sync/blobs/:hash` | Bearer | Stream blob directly from R2 |

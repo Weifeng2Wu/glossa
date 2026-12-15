@@ -13,6 +13,9 @@ export type CloudSyncConfig = {
   workerUrl: string;
   syncSettings: boolean;
   syncProject: boolean;
+  syncPdfs: boolean;
+  /** Max single file size in MB for project sync; 0 means unlimited (up to server blob cap). */
+  maxFileSizeMb: number;
   lastSyncedAt: number | null;
 };
 
@@ -21,6 +24,8 @@ export const DEFAULT_CLOUD_SYNC_CONFIG: CloudSyncConfig = {
   workerUrl: "",
   syncSettings: true,
   syncProject: true,
+  syncPdfs: true,
+  maxFileSizeMb: 50,
   lastSyncedAt: null,
 };
 
@@ -61,6 +66,8 @@ export type CloudSyncRunResult = {
   settings?: {
     pushed: number;
     pulled: number;
+    /** Entries this device could not decrypt or store; left untouched. */
+    skipped?: number;
     encrypted: boolean;
     serverTime: number;
   } | null;
@@ -69,6 +76,13 @@ export type CloudSyncRunResult = {
     revision: number;
     uploaded: number;
     downloaded: number;
+    /** Files deleted on another device, moved to `.glossa/sync-trash`. */
+    deleted?: number;
+    /** Files changed on both sides; the cloud version is saved beside the local one. */
+    conflicts?: number;
+    undecryptable?: number;
+    /** Whether this folder joined an existing cloud project of the same name. */
+    adopted?: boolean;
     totalFiles: number;
     encrypted: boolean;
   } | null;
@@ -94,6 +108,13 @@ export function readCloudSyncConfig(): CloudSyncConfig {
       workerUrl: typeof parsed.workerUrl === "string" ? parsed.workerUrl : "",
       syncSettings: parsed.syncSettings !== false,
       syncProject: parsed.syncProject !== false,
+      syncPdfs: parsed.syncPdfs !== false,
+      maxFileSizeMb:
+        typeof parsed.maxFileSizeMb === "number" &&
+        Number.isFinite(parsed.maxFileSizeMb) &&
+        parsed.maxFileSizeMb >= 0
+          ? parsed.maxFileSizeMb
+          : DEFAULT_CLOUD_SYNC_CONFIG.maxFileSizeMb,
       lastSyncedAt:
         typeof parsed.lastSyncedAt === "number" && Number.isFinite(parsed.lastSyncedAt)
           ? parsed.lastSyncedAt
@@ -183,6 +204,8 @@ export function runCloudSyncNow(args: {
   projectPath?: string | null;
   syncSettings: boolean;
   syncProject: boolean;
+  syncPdfs?: boolean;
+  maxFileSizeMb?: number;
 }): Promise<CloudSyncRunResult> {
   return invoke<CloudSyncRunResult>("cloud_sync_request", {
     request: {
@@ -191,6 +214,8 @@ export function runCloudSyncNow(args: {
       ...(args.projectPath ? { projectPath: args.projectPath } : {}),
       syncSettings: args.syncSettings,
       syncProject: args.syncProject,
+      syncPdfs: args.syncPdfs !== false,
+      ...(typeof args.maxFileSizeMb === "number" ? { maxFileSizeMb: args.maxFileSizeMb } : {}),
     },
   });
 }

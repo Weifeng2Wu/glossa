@@ -95,11 +95,16 @@ function credential() {
 describe("translation settings UI", () => {
   it("automatically checks channels on opening, skips missing credentials, and removes explanatory text", async () => {
     await render();
-    expect(provider().textContent).toContain("translation.providers.google-free");
+    expect(provider().textContent).toContain("translation.providers.index-translate");
     expect(host.querySelector('input[type="password"]')).toBeNull();
     await advance();
     const calls = mock.invoke.mock.calls.filter(([command]) => command === "translation_request");
-    expect(calls.map(([, args]) => args.config.provider).sort()).toEqual(["deeplx", "google-free"]);
+    // Every keyless channel is checked; keyed and billed ones are not.
+    expect(calls.map(([, args]) => args.config.provider).sort()).toEqual([
+      "deeplx",
+      "google-free",
+      "index-translate",
+    ]);
     for (const [, args] of calls) expect(args.text).toBe("Hello world.");
     expect(host.textContent).not.toContain("你好");
     for (const key of ["description", "statusHint", "noKeyHint", "byokHint", "webHint", "privacy"])
@@ -119,9 +124,7 @@ describe("translation settings UI", () => {
     await act(async () =>
       selected?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
     );
-    expect(
-      host.querySelectorAll(".settings-control.settings-select").length,
-    ).toBeGreaterThanOrEqual(4);
+    expect(host.querySelector('select[aria-label="translation.endpoint"]')).not.toBeNull();
     const test = [...host.querySelectorAll("button")].find(
       (button) => button.textContent === "translation.test",
     );
@@ -134,7 +137,7 @@ describe("translation settings UI", () => {
     );
     expect(
       mock.invoke.mock.calls.filter(([command]) => command === "translation_request"),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
     expect(provider().querySelector('[data-translation-status="available"]')).not.toBeNull();
   });
   it("masks stored credentials and treats empty focus/blur as no replacement", async () => {
@@ -176,6 +179,10 @@ describe("translation settings UI", () => {
     expect(host.textContent).toContain("SecretKey");
   });
   it("shows testing and failure lamps, then invalidates the result after editing the endpoint", async () => {
+    mock.storage.set(
+      TRANSLATION_STORAGE,
+      JSON.stringify(selectTranslationProvider(DEFAULT_TRANSLATION_CONFIG, "google-free")),
+    );
     let reject: ((reason: Error) => void) | undefined;
     mock.invoke.mockImplementation((command: string, args: { config?: { provider: string } }) =>
       command === "translation_request" && args.config?.provider === "google-free"
@@ -213,6 +220,12 @@ describe("translation settings UI", () => {
   it("AI translation offers endpoint suggestions and an editable prompt that is not re-checked", async () => {
     await render();
     await chooseChannel("llm");
+    const toggle = [...host.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find(
+      (button) => button.textContent === "translation.prompt",
+    );
+    if (!toggle) throw new Error("Missing prompt toggle");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => toggle.click());
     const endpoint = host.querySelector<HTMLInputElement>(
       'input[aria-label="translation.endpoint"]',
     );
@@ -297,7 +310,7 @@ describe("translation settings UI", () => {
     await advance();
     expect(
       mock.invoke.mock.calls.filter(([command]) => command === "translation_request"),
-    ).toHaveLength(2);
+    ).toHaveLength(3);
   });
   it("does not let a late automatic response relight a closed settings panel", async () => {
     const resolve: ((text: string) => void)[] = [];

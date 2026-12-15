@@ -1,14 +1,9 @@
+import { collectUnreferencedBlobs, purgeUserData } from "./gc.ts";
+import { PROJECT_ID_RE, parseOptionalLimit } from "./http.ts";
 import type { AuthIdentity, Env } from "./types.ts";
 
-const PROJECT_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
-
-function parseOptionalLimit(raw: string | undefined): number | null {
-  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-}
-
 export async function handleAccountOverview(env: Env, identity: AuthIdentity): Promise<Response> {
-  const [blobStats, kvStats, projects, tokens] = await Promise.all([
+  const [blobStats, kvStats, projects, tokens, profile] = await Promise.all([
     env.DB.prepare("SELECT COALESCE(SUM(size), 0) AS total FROM blobs WHERE user_id = ?")
       .bind(identity.userId)
       .first<{ total: number }>(),
@@ -55,6 +50,11 @@ export async function handleAccountOverview(env: Env, identity: AuthIdentity): P
             revoked_at: number | null;
           }>()
       : Promise.resolve({ results: [] }),
+    identity.mode === "multi"
+      ? env.DB.prepare("SELECT avatar_url FROM users WHERE id = ? LIMIT 1")
+          .bind(identity.userId)
+          .first<{ avatar_url: string }>()
+      : Promise.resolve(null),
   ]);
 
   const maxBytes = parseOptionalLimit(env.MAX_USER_BYTES);
@@ -65,6 +65,7 @@ export async function handleAccountOverview(env: Env, identity: AuthIdentity): P
       userId: identity.userId,
       login: identity.login,
       mode: identity.mode,
+      avatarUrl: profile?.avatar_url || null,
       quota: { usedBytes, maxBytes },
       kv: {
         total: Number(kvStats?.total ?? 0),
@@ -155,38 +156,11 @@ export async function handleUserProjectDelete(
     .bind(identity.userId, projectId)
     .run();
 
-  // Garbage-collect blobs no longer referenced by any remaining project of this user.
-  const [remainingProjects, userBlobs] = await Promise.all([
-    env.DB.prepare("SELECT manifest_json FROM projects WHERE user_id = ?")
-      .bind(identity.userId)
-      .all<{ manifest_json: string }>(),
-    env.DB.prepare("SELECT hash FROM blobs WHERE user_id = ?")
-      .bind(identity.userId)
-      .all<{ hash: string }>(),
-  ]);
-
-  const referenced = new Set<string>();
-  for (const proj of remainingProjects.results ?? []) {
-    try {
-      const files = JSON.parse(proj.manifest_json) as Array<{ hash?: string }>;
-      for (const f of files) {
-        if (typeof f?.hash === "string") referenced.add(f.hash);
-      }
-    } catch {
-      // Ignore malformed manifest entries.
-    }
-  }
-
-  let freedBlobs = 0;
-  for (const row of userBlobs.results ?? []) {
-    if (!referenced.has(row.hash)) {
-      await env.BLOBS.delete(`${identity.userId}/blobs/${row.hash}`).catch(() => {});
-      await env.DB.prepare("DELETE FROM blobs WHERE user_id = ? AND hash = ?")
-        .bind(identity.userId, row.hash)
-        .run();
-      freedBlobs += 1;
-    }
-  }
+  // Free blobs that no remaining project references. The grace window still protects
+  // blobs another device uploaded moments ago for a manifest it has not committed yet.
+  const freedBlobs = await collectUnreferencedBlobs(env, identity.userId, {
+    graceMs: 60 * 60 * 1000,
+  });
 
   return Response.json(
     { ok: true, projectId, freedBlobs },
@@ -200,19 +174,7 @@ export async function handleUserKvWipe(env: Env, identity: AuthIdentity): Promis
 }
 
 export async function handleUserAccountDelete(env: Env, identity: AuthIdentity): Promise<Response> {
-  const { results } = await env.DB.prepare("SELECT hash FROM blobs WHERE user_id = ?")
-    .bind(identity.userId)
-    .all<{ hash: string }>();
-  for (const row of results ?? []) {
-    await env.BLOBS.delete(`${identity.userId}/blobs/${row.hash}`).catch(() => {});
-  }
-  await env.DB.prepare("DELETE FROM blobs WHERE user_id = ?").bind(identity.userId).run();
-  await env.DB.prepare("DELETE FROM projects WHERE user_id = ?").bind(identity.userId).run();
-  await env.DB.prepare("DELETE FROM kv_entries WHERE user_id = ?").bind(identity.userId).run();
-  if (identity.mode === "multi") {
-    await env.DB.prepare("DELETE FROM sync_tokens WHERE user_id = ?").bind(identity.userId).run();
-    await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(identity.userId).run();
-  }
+  await purgeUserData(env, identity.userId, { removeIdentity: identity.mode === "multi" });
   return Response.json(
     { ok: true, userId: identity.userId },
     { headers: { "Cache-Control": "no-store" } },

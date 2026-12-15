@@ -74,7 +74,7 @@ describe("settings navigation", () => {
       createElement(I18nProvider, null, createElement(SettingsPage, { initialTab: "sync" })),
     );
     expect(sync).toContain("Sync and backup");
-    expect(sync).toContain("Cloudflare Sync");
+    expect(sync).toContain("Cloud Sync");
     expect(sync).toContain("R2 / S3 backup");
     expect(sync).toContain("GitHub");
     expect(sync).toContain("Automatic backup");

@@ -556,7 +556,11 @@ export function TranslationSettings() {
                             ? config
                             : selectTranslationProvider(config, provider);
                         return (
-                          <SelectItem key={provider} value={provider}>
+                          <SelectItem
+                            key={provider}
+                            value={provider}
+                            data-translation-option={provider}
+                          >
                             <span className="inline-flex items-center gap-2">
                               <TranslationStatusLight health={readTranslationHealth(candidate)} />
                               <span>{t(`translation.providers.${provider}`)}</span>

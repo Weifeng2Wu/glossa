@@ -2,18 +2,18 @@ import type { TranslationDictionary } from "./en";
 
 export const zh: TranslationDictionary = {
   cloudSync: {
-    title: "Cloudflare 云同步",
+    title: "云同步",
     description:
-      "通过 Cloudflare Workers + D1 + R2 跨设备同步偏好设置、共享记忆、文献订阅以及项目文件与 PDF。",
+      "在多台设备间端到端加密同步偏好设置、共享记忆、文献订阅与项目文件，支持官方托管与自建服务。",
     serverMode: "同步服务模式",
     modes: {
-      "self-hosted": "自建 Worker",
+      "self-hosted": "自建服务",
       official: "官方托管",
     },
-    deployButton: "一键部署自建 Worker",
+    deployButton: "一键部署自建服务",
     openPortal: "管理云端空间",
     officialQuotaNote:
-      "官方节点免费提供 100 MB 云空间，主要用于同步偏好设置与共享记忆；如需同步大型论文项目与 PDF，建议使用自建 Worker。",
+      "官方节点免费提供 100 MB 云空间，主要用于同步偏好设置与共享记忆；如需同步大型论文项目与 PDF，建议使用自建服务。",
     progress: {
       settings: "正在同步设置与共享记忆…",
       scan: "正在扫描项目文件…",
@@ -23,7 +23,7 @@ export const zh: TranslationDictionary = {
       commit: "正在提交同步清单…",
       done: "同步完成",
     },
-    workerUrl: "Worker 地址（URL）",
+    workerUrl: "服务器地址（URL）",
     token: "同步密钥（Sync Token）",
     tokenPlaceholder: "粘贴自建 SYNC_TOKEN 或个人同步密钥",
     showToken: "显示同步密钥",
@@ -31,7 +31,7 @@ export const zh: TranslationDictionary = {
     copyToken: "复制同步密钥",
     tokenCopied: "已复制",
     syncPassword: "同步密码",
-    syncPasswordPlaceholder: "设置一个自己好记的密码，多设备 GitHub 登录即可互通",
+    syncPasswordPlaceholder: "选填：在本机加密设置与文件后再上传。所有设备需使用同一个密码。",
     syncPasswordSaved: "已保存同步密码",
     showSyncPassword: "显示同步密码",
     hideSyncPassword: "隐藏同步密码",
@@ -42,9 +42,12 @@ export const zh: TranslationDictionary = {
     e2eeActive: "已开启端到端加密",
     e2eeOff: "未加密同步",
     e2eeHint:
-      "口令仅保存在本机凭据库并通过 PBKDF2-SHA256 + AES-256-GCM 本地加密，服务端全程仅见密文。",
+      "口令仅保存在本机凭据库并通过 PBKDF2-SHA256 + AES-256-GCM 本地加密，服务端全程仅见密文，但能看出哪些文件内容相同。",
     syncSettings: "同步设置与共享记忆",
-    syncProject: "同步当前项目文件与 PDF",
+    syncProject: "同步当前项目文件",
+    syncPdfs: "包含 PDF 文献",
+    maxFileSize: "单文件上限",
+    maxFileSizeHint: "默认自动跳过模型权重、压缩包与 LaTeX 编译临时文件。",
     test: "测试连接",
     syncNow: "立即同步",
     saved: "同步凭据已保存。",
@@ -56,6 +59,21 @@ export const zh: TranslationDictionary = {
     settingsSummary: "设置：推送 {pushed} 项，拉取 {pulled} 项",
     projectSummary: "项目文件：上传 {uploaded} 个，下载 {downloaded} 个",
     failed: "同步失败：{error}",
+    conflictsSummary: "{count} 个冲突文件已并排保留",
+    deletedSummary: "其他设备删除的 {count} 个文件已移到 .glossa/sync-trash",
+    skippedSummary: "{count} 项在本机无法解密",
+    errors: {
+      passphraseRequired: "该账号的数据已端到端加密，请输入其他设备上使用的同步密码。",
+      wrongPassphrase: "同步密码与该账号加密时使用的密码不一致。",
+      unauthorized: "同步密钥无效或已被吊销。",
+      quotaExceeded: "云端空间已满，可在个人空间中移除项目以释放空间。",
+      network: "无法连接同步服务器，请检查 Worker 地址与网络。",
+      tooManyFiles: "该项目超过 10,000 个文件，超出同步支持的范围。",
+      busy: "另一次同步仍在进行，请稍后再试。",
+      busyProject: "其他设备正在频繁更新该项目，请稍后再同步。",
+      fileChanged: "有文件在上传过程中被修改，请重新同步。",
+      corruptBlob: "从服务器下载的文件已损坏，请重新同步。",
+    },
   },
   cloudBackup: {
     title: "R2 / S3 备份",
@@ -2024,12 +2042,12 @@ export const zh: TranslationDictionary = {
       shellPathPlaceholder: "例如 /bin/zsh 或 pwsh.exe",
     },
     syncTabs: {
-      cloud: "Cloudflare 云同步",
+      cloud: "云同步",
       cloudTag: "推荐",
       git: "Git 同步",
       snapshot: "S3 / R2 快照备份",
       snapshotDesc:
-        "高级单向定时快照归档到原始 S3 / R2 存储桶。如需多端同步设置、共享记忆与项目文件，请优先使用 Cloudflare 云同步。",
+        "高级单向定时快照归档到原始 S3 / R2 存储桶。如需多端同步设置、共享记忆与项目文件，请优先使用「云同步」。",
     },
     gitSection: {
       title: "Git",

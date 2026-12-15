@@ -1,280 +1,71 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { sha256Hex, signOAuthState, verifyOAuthState } from "../src/crypto.ts";
+import { collectUnreferencedBlobs } from "../src/gc.ts";
 // Node 24 executes TypeScript directly with strip-types when importing .ts files.
 import worker from "../src/index.ts";
+import { createCtx, createMockEnv } from "./mock-env.mjs";
 
-/** Minimal in-memory D1 + R2 mocks for Worker handler unit tests. */
-function createMockEnv(overrides = {}) {
-  const tables = {
-    users: new Map(),
-    sync_tokens: new Map(),
-    kv_entries: new Map(),
-    projects: new Map(),
-    blobs: new Map(),
-  };
-  const r2 = new Map();
+const OWNER = { Authorization: "Bearer test-secret-token-12345" };
+const JSON_OWNER = { ...OWNER, "Content-Type": "application/json" };
 
-  const DB = {
-    prepare(sql) {
-      const normalized = sql.replace(/\s+/g, " ").trim();
-      const makeStatement = (params) => ({
-        async first() {
-          if (normalized.startsWith("SELECT (SELECT COUNT(*) FROM users) AS users")) {
-            let total_bytes = 0;
-            for (const row of tables.blobs.values()) total_bytes += row.size;
-            return {
-              users: tables.users.size,
-              active_tokens: [...tables.sync_tokens.values()].filter((t) => t.revoked_at === null)
-                .length,
-              kv_entries: [...tables.kv_entries.values()].filter((k) => k.deleted === 0).length,
-              kv_encrypted: [...tables.kv_entries.values()].filter(
-                (k) => k.deleted === 0 && k.encrypted === 1,
-              ).length,
-              projects: tables.projects.size,
-              projects_encrypted: [...tables.projects.values()].filter((p) => p.encrypted === 1)
-                .length,
-              blobs: tables.blobs.size,
-              total_bytes,
-            };
-          }
-          if (normalized.startsWith("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN encrypted")) {
-            const mine = [...tables.kv_entries.values()].filter(
-              (k) => k.user_id === params[0] && k.deleted === 0,
-            );
-            return {
-              total: mine.length,
-              encrypted_count: mine.filter((k) => k.encrypted === 1).length,
-              last_updated_at: mine.reduce((m, k) => Math.max(m, k.updated_at), 0),
-            };
-          }
-          if (
-            normalized.startsWith(
-              "SELECT key, value, encrypted, updated_at, deleted FROM kv_entries",
-            )
-          ) {
-            return tables.kv_entries.get(`${params[0]}:${params[1]}`) ?? null;
-          }
-          if (normalized.startsWith("SELECT COALESCE(SUM(size), 0) AS total FROM blobs")) {
-            let total = 0;
-            for (const row of tables.blobs.values()) {
-              if (row.user_id === params[0]) total += row.size;
-            }
-            return { total };
-          }
-          if (normalized.startsWith("SELECT size FROM blobs")) {
-            return tables.blobs.get(`${params[0]}:${params[1]}`) ?? null;
-          }
-          if (normalized.startsWith("SELECT revision, manifest_json, updated_at FROM projects")) {
-            return tables.projects.get(`${params[0]}:${params[1]}`) ?? null;
-          }
-          if (normalized.startsWith("SELECT project_id, name, revision, manifest_json")) {
-            return tables.projects.get(`${params[0]}:${params[1]}`) ?? null;
-          }
-          if (
-            normalized.startsWith("SELECT t.id AS token_id, t.user_id, u.login FROM sync_tokens")
-          ) {
-            for (const tok of tables.sync_tokens.values()) {
-              if (tok.token_hash === params[0] && tok.revoked_at === null) {
-                const user = tables.users.get(tok.user_id);
-                if (user) return { token_id: tok.id, user_id: tok.user_id, login: user.login };
-              }
-            }
-            return null;
-          }
-          return null;
-        },
-        async all() {
-          if (normalized.startsWith("SELECT u.id, u.login, u.created_at")) {
-            return { results: [...tables.users.values()] };
-          }
-          if (normalized.startsWith("SELECT t.id, t.user_id, u.login, t.label")) {
-            return {
-              results: [...tables.sync_tokens.values()].filter((t) => t.revoked_at === null),
-            };
-          }
-          if (normalized.startsWith("SELECT id, label, created_at, last_used_at, revoked_at")) {
-            return {
-              results: [...tables.sync_tokens.values()].filter(
-                (t) => t.user_id === params[0] && t.revoked_at === null,
-              ),
-            };
-          }
-          if (normalized.startsWith("SELECT p.project_id, p.user_id, p.name")) {
-            return { results: [...tables.projects.values()] };
-          }
-          if (
-            normalized.startsWith(
-              "SELECT key, value, encrypted, updated_at, deleted FROM kv_entries",
-            )
-          ) {
-            const results = [...tables.kv_entries.values()]
-              .filter((r) => r.user_id === params[0] && r.updated_at > params[1])
-              .sort((a, b) => a.updated_at - b.updated_at);
-            return { results };
-          }
-          if (normalized.startsWith("SELECT hash FROM blobs WHERE user_id = ? AND hash IN")) {
-            const userId = params[0];
-            const wanted = new Set(params.slice(1));
-            const results = [...tables.blobs.values()]
-              .filter((r) => r.user_id === userId && wanted.has(r.hash))
-              .map((r) => ({ hash: r.hash }));
-            return { results };
-          }
-          if (normalized.startsWith("SELECT manifest_json FROM projects WHERE user_id = ?")) {
-            return {
-              results: [...tables.projects.values()]
-                .filter((p) => p.user_id === params[0])
-                .map((p) => ({ manifest_json: p.manifest_json })),
-            };
-          }
-          if (normalized.startsWith("SELECT hash FROM blobs WHERE user_id = ?")) {
-            return {
-              results: [...tables.blobs.values()]
-                .filter((b) => b.user_id === params[0])
-                .map((b) => ({ hash: b.hash })),
-            };
-          }
-          if (normalized.startsWith("SELECT project_id, name, revision, file_count")) {
-            const results = [...tables.projects.values()].filter((r) => r.user_id === params[0]);
-            return { results };
-          }
-          return { results: [] };
-        },
-        async run() {
-          if (normalized.startsWith("UPDATE sync_tokens SET revoked_at = ? WHERE id = ?")) {
-            const tok = tables.sync_tokens.get(params[1]);
-            if (tok && (params.length < 3 || tok.user_id === params[2])) tok.revoked_at = params[0];
-          } else if (
-            normalized.startsWith("DELETE FROM projects WHERE user_id = ? AND project_id = ?")
-          ) {
-            tables.projects.delete(`${params[0]}:${params[1]}`);
-          } else if (normalized.startsWith("DELETE FROM blobs WHERE user_id = ? AND hash = ?")) {
-            tables.blobs.delete(`${params[0]}:${params[1]}`);
-          } else if (normalized.startsWith("DELETE FROM kv_entries WHERE user_id = ?")) {
-            for (const key of [...tables.kv_entries.keys()]) {
-              if (key.startsWith(`${params[0]}:`)) tables.kv_entries.delete(key);
-            }
-          } else if (normalized.startsWith("INSERT INTO kv_entries")) {
-            tables.kv_entries.set(`${params[0]}:${params[1]}`, {
-              user_id: params[0],
-              key: params[1],
-              value: params[2],
-              encrypted: params[3],
-              updated_at: params[4],
-              deleted: params[5],
-            });
-          } else if (normalized.startsWith("INSERT INTO projects")) {
-            tables.projects.set(`${params[0]}:${params[1]}`, {
-              user_id: params[0],
-              project_id: params[1],
-              name: params[2],
-              revision: params[3],
-              manifest_json: params[4],
-              file_count: params[5],
-              total_bytes: params[6],
-              encrypted: params[7],
-              updated_at: params[8],
-            });
-          } else if (normalized.startsWith("INSERT OR IGNORE INTO blobs")) {
-            const key = `${params[0]}:${params[1]}`;
-            if (!tables.blobs.has(key)) {
-              tables.blobs.set(key, {
-                user_id: params[0],
-                hash: params[1],
-                size: params[2],
-                created_at: params[3],
-              });
-            }
-          }
-          return { success: true };
-        },
-      });
-      return {
-        bind(...params) {
-          return makeStatement(params);
-        },
-        first() {
-          return makeStatement([]).first();
-        },
-        all() {
-          return makeStatement([]).all();
-        },
-        run() {
-          return makeStatement([]).run();
-        },
-      };
-    },
-  };
-
-  const BLOBS = {
-    async put(key, body) {
-      const chunks = [];
-      for await (const chunk of body) chunks.push(chunk);
-      const buffer = Buffer.concat(chunks.map((c) => Buffer.from(c)));
-      r2.set(key, buffer);
-      return { size: buffer.byteLength, httpEtag: `"${key}"` };
-    },
-    async get(key) {
-      const buffer = r2.get(key);
-      if (!buffer) return null;
-      return {
-        size: buffer.byteLength,
-        httpEtag: `"${key}"`,
-        body: new ReadableStream({
-          start(controller) {
-            controller.enqueue(buffer);
-            controller.close();
-          },
-        }),
-      };
-    },
-    async delete(key) {
-      r2.delete(key);
-    },
-  };
-
-  return {
-    env: {
-      DB,
-      BLOBS,
-      AUTH_MODE: "auto",
-      SYNC_TOKEN: "test-secret-token-12345",
-      ...overrides,
-    },
-    tables,
-    r2,
-  };
+async function call(env, path, init = {}, ctx = createCtx()) {
+  return worker.fetch(new Request(`https://sync.example${path}`, init), env, ctx);
 }
 
-const dummyCtx = {
-  waitUntil() {},
-  passThroughOnException() {},
-};
+async function insertUser(db, id, login, token) {
+  db.prepare(
+    "INSERT INTO users (id, github_id, login, avatar_url, created_at, updated_at) VALUES (?, ?, ?, '', 1, 2)",
+  ).run(id, `gh-${id}`, login);
+  if (token) {
+    db.prepare(
+      "INSERT INTO sync_tokens (id, user_id, token_hash, label, created_at, last_used_at) VALUES (?, ?, ?, 'MacBook', 1, 2)",
+    ).run(`tok_${id}`, id, await sha256Hex(token));
+  }
+}
 
-test("health endpoint reports capabilities and auth mode", async () => {
-  const { env } = createMockEnv();
-  const res = await worker.fetch(new Request("https://sync.example/v1/health"), env, dummyCtx);
+async function putBlob(env, content, headers = OWNER) {
+  const payload = Buffer.from(content);
+  const hash = await sha256Hex(payload);
+  const res = await call(env, `/v1/sync/blobs/${hash}`, {
+    method: "PUT",
+    headers: { ...headers, "Content-Length": String(payload.byteLength) },
+    body: payload,
+  });
+  return { res, hash, payload };
+}
+
+function kvPush(env, entries, headers = JSON_OWNER) {
+  return call(env, "/v1/sync/kv", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ entries }),
+  });
+}
+
+function commitManifest(env, projectId, body) {
+  return call(env, `/v1/sync/projects/${projectId}/manifest`, {
+    method: "POST",
+    headers: JSON_OWNER,
+    body: JSON.stringify(body),
+  });
+}
+
+test("health endpoint reports capabilities, auth mode and limits", async () => {
+  const { env } = createMockEnv({ MAX_USER_BYTES: "1048576" });
+  const res = await call(env, "/v1/health");
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.ok, true);
   assert.equal(body.mode, "single");
   assert.equal(body.capabilities.d1, true);
-  assert.equal(body.capabilities.r2, true);
+  assert.equal(body.limits.maxUserBytes, 1048576);
 });
 
 test("rejects unauthorized requests and accepts Mode A SYNC_TOKEN", async () => {
   const { env } = createMockEnv();
-  const unauth = await worker.fetch(new Request("https://sync.example/v1/auth/me"), env, dummyCtx);
-  assert.equal(unauth.status, 401);
-
-  const auth = await worker.fetch(
-    new Request("https://sync.example/v1/auth/me", {
-      headers: { Authorization: "Bearer test-secret-token-12345" },
-    }),
-    env,
-    dummyCtx,
-  );
+  assert.equal((await call(env, "/v1/auth/me")).status, 401);
+  const auth = await call(env, "/v1/auth/me", { headers: OWNER });
   assert.equal(auth.status, 200);
   const me = await auth.json();
   assert.equal(me.userId, "owner");
@@ -282,140 +73,245 @@ test("rejects unauthorized requests and accepts Mode A SYNC_TOKEN", async () => 
 });
 
 test("supports Mode B multi-user D1 hashed tokens with user isolation", async () => {
-  const { env, tables } = createMockEnv({
+  const { env, db } = createMockEnv({
     AUTH_MODE: "multi",
     GITHUB_CLIENT_ID: "gh-id",
     GITHUB_CLIENT_SECRET: "gh-secret",
   });
-  const token = "glossa_user_a_secret";
-  tables.users.set("usr_a", { id: "usr_a", login: "alice" });
-  tables.sync_tokens.set("tok_a", {
-    id: "tok_a",
-    user_id: "usr_a",
-    token_hash: await sha256Hex(token),
-    revoked_at: null,
-  });
+  await insertUser(db, "usr_a", "alice", "glossa_user_a_secret");
+  await insertUser(db, "usr_b", "bob", "glossa_user_b_secret");
+  const alice = {
+    Authorization: "Bearer glossa_user_a_secret",
+    "Content-Type": "application/json",
+  };
+  const bob = { Authorization: "Bearer glossa_user_b_secret" };
 
-  const meRes = await worker.fetch(
-    new Request("https://sync.example/v1/auth/me", {
-      headers: { Authorization: `Bearer ${token}` },
-    }),
-    env,
-    dummyCtx,
-  );
-  assert.equal(meRes.status, 200);
-  const me = await meRes.json();
+  const me = await (await call(env, "/v1/auth/me", { headers: alice })).json();
   assert.equal(me.userId, "usr_a");
   assert.equal(me.login, "alice");
-  assert.equal(me.mode, "multi");
+
+  await kvPush(env, [{ key: "theme", value: "nord", updatedAt: 10 }], alice);
+  const bobPull = await (await call(env, "/v1/sync/kv?since=0", { headers: bob })).json();
+  assert.equal(bobPull.entries.length, 0);
+
+  // The single-token secret is not accepted when the server runs multi-user only.
+  assert.equal((await call(env, "/v1/auth/me", { headers: OWNER })).status, 401);
 });
 
 test("KV sync applies LWW updates and reports conflicts for stale writes", async () => {
   const { env } = createMockEnv();
-  const headers = {
-    Authorization: "Bearer test-secret-token-12345",
-    "Content-Type": "application/json",
-  };
-
-  const push1 = await worker.fetch(
-    new Request("https://sync.example/v1/sync/kv", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        entries: [
-          { key: "theme", value: "nord", encrypted: false, updatedAt: 2000, deleted: false },
-        ],
-      }),
-    }),
-    env,
-    dummyCtx,
-  );
+  const push1 = await kvPush(env, [{ key: "theme", value: "nord", updatedAt: 2000 }]);
   assert.equal(push1.status, 200);
   assert.deepEqual((await push1.json()).applied, ["theme"]);
 
-  // Stale write with older timestamp produces a conflict instead of overwriting.
-  const push2 = await worker.fetch(
-    new Request("https://sync.example/v1/sync/kv", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        entries: [
-          { key: "theme", value: "light", encrypted: false, updatedAt: 1000, deleted: false },
-        ],
-      }),
-    }),
-    env,
-    dummyCtx,
-  );
-  const res2 = await push2.json();
+  const res2 = await (
+    await kvPush(env, [{ key: "theme", value: "light", updatedAt: 1000 }])
+  ).json();
   assert.equal(res2.applied.length, 0);
   assert.equal(res2.conflicts.length, 1);
   assert.equal(res2.conflicts[0].value, "nord");
 
-  const pull = await worker.fetch(
-    new Request("https://sync.example/v1/sync/kv?since=0", { headers }),
-    env,
-    dummyCtx,
-  );
-  const pulled = await pull.json();
+  const pulled = await (await call(env, "/v1/sync/kv?since=0", { headers: OWNER })).json();
   assert.equal(pulled.entries.length, 1);
   assert.equal(pulled.entries[0].value, "nord");
 });
 
+test("KV pull cursor is server-assigned, so a device with a slow clock is not skipped", async () => {
+  const { env } = createMockEnv();
+  await kvPush(env, [{ key: "a", value: "1", updatedAt: 5_000_000 }]);
+  const first = await (await call(env, "/v1/sync/kv?since=0", { headers: OWNER })).json();
+  assert.equal(first.entries.length, 1);
+
+  // Another device whose clock is far behind writes a different key afterwards.
+  await kvPush(env, [{ key: "b", value: "2", updatedAt: 1_000 }]);
+  const next = await (
+    await call(env, `/v1/sync/kv?since=${first.cursor}`, { headers: OWNER })
+  ).json();
+  assert.deepEqual(
+    next.entries.map((e) => e.key),
+    ["b"],
+  );
+  assert.equal(next.hasMore, false);
+});
+
+test("KV pull pages without losing entries", async () => {
+  const { env } = createMockEnv();
+  for (let batch = 0; batch < 6; batch += 1) {
+    const entries = Array.from({ length: 200 }, (_, i) => ({
+      key: `k${batch * 200 + i}`,
+      value: "v",
+      updatedAt: 42, // identical timestamps used to drop rows at a page boundary
+    }));
+    assert.equal((await kvPush(env, entries)).status, 200);
+  }
+  const seen = new Set();
+  let cursor = 0;
+  let pages = 0;
+  for (;;) {
+    const page = await (await call(env, `/v1/sync/kv?since=${cursor}`, { headers: OWNER })).json();
+    for (const entry of page.entries) seen.add(entry.key);
+    cursor = page.cursor;
+    pages += 1;
+    if (!page.hasMore) break;
+  }
+  assert.equal(seen.size, 1200);
+  assert.equal(pages, 2);
+});
+
+test("KV push validates the whole batch before writing anything", async () => {
+  const { env } = createMockEnv();
+  const res = await kvPush(env, [
+    { key: "ok", value: "1", updatedAt: 1 },
+    { key: "", value: "bad", updatedAt: 1 },
+  ]);
+  assert.equal(res.status, 400);
+  const pulled = await (await call(env, "/v1/sync/kv?since=0", { headers: OWNER })).json();
+  assert.equal(pulled.entries.length, 0);
+});
+
+test("handler errors become 4xx responses instead of unhandled rejections", async () => {
+  const { env } = createMockEnv();
+  const badId = await call(env, "/v1/sync/projects/x/manifest", { headers: OWNER });
+  assert.equal(badId.status, 400);
+  assert.equal((await badId.json()).error, "INVALID_PROJECT_ID");
+
+  const badJson = await call(env, "/v1/sync/kv", {
+    method: "POST",
+    headers: JSON_OWNER,
+    body: "{",
+  });
+  assert.equal(badJson.status, 400);
+
+  const badEscape = await call(env, "/v1/auth/tokens/%E0%A4%A", {
+    method: "DELETE",
+    headers: OWNER,
+  });
+  assert.equal(badEscape.status, 400);
+});
+
 test("project diff, R2 blob streaming, and manifest revision concurrency", async () => {
   const { env } = createMockEnv();
-  const headers = { Authorization: "Bearer test-secret-token-12345" };
   const payload = Buffer.from("%PDF-1.7 sample content");
   const hash = await sha256Hex(payload);
 
-  const diff1 = await worker.fetch(
-    new Request("https://sync.example/v1/sync/projects/proj-1/diff", {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ hashes: [hash] }),
-    }),
-    env,
-    dummyCtx,
-  );
+  const diff1 = await call(env, "/v1/sync/projects/proj-1/diff", {
+    method: "POST",
+    headers: JSON_OWNER,
+    body: JSON.stringify({ hashes: [hash] }),
+  });
   assert.deepEqual((await diff1.json()).needed, [hash]);
 
-  const putRes = await worker.fetch(
-    new Request(`https://sync.example/v1/sync/blobs/${hash}`, {
-      method: "PUT",
-      headers: { ...headers, "Content-Length": String(payload.byteLength) },
-      body: payload,
-    }),
-    env,
-    dummyCtx,
-  );
+  const { res: putRes } = await putBlob(env, payload);
   assert.equal(putRes.status, 201);
+  const again = await putBlob(env, payload);
+  assert.equal((await again.res.json()).deduplicated, true);
 
-  const getRes = await worker.fetch(
-    new Request(`https://sync.example/v1/sync/blobs/${hash}`, { headers }),
-    env,
-    dummyCtx,
-  );
+  const getRes = await call(env, `/v1/sync/blobs/${hash}`, { headers: OWNER });
   assert.equal(getRes.status, 200);
   assert.deepEqual(Buffer.from(await getRes.arrayBuffer()), payload);
 
-  const manifestRes = await worker.fetch(
-    new Request("https://sync.example/v1/sync/projects/proj-1/manifest", {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: "ACL Paper",
-        baseRevision: 0,
-        encrypted: false,
-        files: [
-          { path: "main.pdf", hash, size: payload.byteLength, mtime: 1000, encrypted: false },
-        ],
-      }),
-    }),
+  const files = [
+    { path: "main.pdf", hash, size: payload.byteLength, mtime: 1000, encrypted: false },
+  ];
+  const first = await commitManifest(env, "proj-1", { name: "ACL Paper", baseRevision: 0, files });
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).revision, 1);
+
+  // A second device still on revision 0 must not overwrite revision 1.
+  const stale = await commitManifest(env, "proj-1", {
+    name: "ACL Paper",
+    baseRevision: 0,
+    files: [],
+  });
+  assert.equal(stale.status, 409);
+  const conflict = await stale.json();
+  assert.equal(conflict.revision, 1);
+  assert.equal(conflict.files.length, 1);
+
+  const second = await commitManifest(env, "proj-1", { name: "ACL Paper", baseRevision: 1, files });
+  assert.equal((await second.json()).revision, 2);
+});
+
+test("blob uploads must match their hash and declare their length", async () => {
+  const { env } = createMockEnv();
+  const wrongHash = "a".repeat(64);
+  const mismatch = await call(env, `/v1/sync/blobs/${wrongHash}`, {
+    method: "PUT",
+    headers: { ...OWNER, "Content-Length": "5" },
+    body: Buffer.from("hello"),
+  });
+  assert.equal(mismatch.status, 400);
+  assert.equal((await mismatch.json()).error, "BLOB_HASH_MISMATCH");
+
+  const tooBig = await call(env, `/v1/sync/blobs/${wrongHash}`, {
+    method: "PUT",
+    headers: { ...OWNER, "Content-Length": String(200 * 1024 * 1024) },
+    body: Buffer.from("hello"),
+  });
+  assert.equal(tooBig.status, 413);
+});
+
+test("per-user quota is enforced before the upload is stored", async () => {
+  const { env, r2 } = createMockEnv({ MAX_USER_BYTES: "10" });
+  assert.equal((await putBlob(env, "12345678")).res.status, 201);
+  const over = await putBlob(env, "abcdefgh");
+  assert.equal(over.res.status, 413);
+  assert.equal((await over.res.json()).error, "QUOTA_EXCEEDED");
+  assert.equal(r2.size, 1);
+});
+
+test("manifests refuse paths that could escape the project root", async () => {
+  const { env } = createMockEnv();
+  const hash = "b".repeat(64);
+  for (const path of ["../evil.txt", "/etc/passwd", "a\\b.txt", "a//b", "./x", "a/\u0000"]) {
+    const res = await commitManifest(env, "proj-1", {
+      name: "P",
+      files: [{ path, hash, size: 1, mtime: 1 }],
+    });
+    assert.equal(res.status, 400, path);
+  }
+  const dup = await commitManifest(env, "proj-1", {
+    name: "P",
+    files: [
+      { path: "a.tex", hash, size: 1, mtime: 1 },
+      { path: "a.tex", hash, size: 1, mtime: 2 },
+    ],
+  });
+  assert.equal(dup.status, 400);
+});
+
+test("blobs dropped from every manifest are collected after the grace period", async () => {
+  const { env, db, r2 } = createMockEnv();
+  const kept = await putBlob(env, "kept");
+  const dropped = await putBlob(env, "dropped");
+  const fresh = await putBlob(env, "fresh, manifest not committed yet");
+  db.prepare("UPDATE blobs SET created_at = 1 WHERE hash IN (?, ?)").run(kept.hash, dropped.hash);
+
+  const ctx = createCtx();
+  const res = await call(
     env,
-    dummyCtx,
+    "/v1/sync/projects/proj-1/manifest",
+    {
+      method: "POST",
+      headers: JSON_OWNER,
+      body: JSON.stringify({
+        name: "P",
+        files: [{ path: "a.tex", hash: kept.hash, size: 4, mtime: 1 }],
+      }),
+    },
+    ctx,
   );
-  assert.equal(manifestRes.status, 200);
-  assert.equal((await manifestRes.json()).revision, 1);
+  assert.equal(res.status, 200);
+  await ctx.settle();
+
+  assert.equal(r2.has(`owner/blobs/${kept.hash}`), true);
+  assert.equal(r2.has(`owner/blobs/${dropped.hash}`), false);
+  assert.equal(r2.has(`owner/blobs/${fresh.hash}`), true);
+  assert.equal(
+    await collectUnreferencedBlobs(env, "owner", { graceMs: 0, now: Date.now() + 1 }),
+    1,
+  );
+  assert.equal(r2.has(`owner/blobs/${fresh.hash}`), false);
 });
 
 test("OAuth state signing verifies valid tokens and rejects tampering", async () => {
@@ -428,108 +324,104 @@ test("OAuth state signing verifies valid tokens and rejects tampering", async ()
   assert.equal(await verifyOAuthState("my-secret", state, 1_700_000_900_000), false);
 });
 
-test("admin dashboard UI and protected overview/revoke APIs", async () => {
-  const { env, tables } = createMockEnv({ ADMIN_TOKEN: "super-admin-secret" });
-  tables.users.set("usr_1", { id: "usr_1", login: "alice", created_at: 1, updated_at: 2 });
-  tables.sync_tokens.set("tok_1", {
-    id: "tok_1",
-    user_id: "usr_1",
-    token_hash: "abc",
-    label: "MacBook",
-    created_at: 1,
-    last_used_at: 2,
-    revoked_at: null,
-  });
-
-  const htmlRes = await worker.fetch(new Request("https://sync.example/admin"), env, dummyCtx);
-  assert.equal(htmlRes.status, 200);
-  assert.match(await htmlRes.text(), /Glossa Sync Admin/);
-
-  const unauth = await worker.fetch(
-    new Request("https://sync.example/v1/admin/overview"),
-    env,
-    dummyCtx,
-  );
-  assert.equal(unauth.status, 401);
-
-  const overview = await worker.fetch(
-    new Request("https://sync.example/v1/admin/overview", {
-      headers: { Authorization: "Bearer super-admin-secret" },
-    }),
-    env,
-    dummyCtx,
-  );
-  assert.equal(overview.status, 200);
-  const data = await overview.json();
-  assert.equal(data.counts.users, 1);
-  assert.equal(data.counts.active_tokens, 1);
-  // Privacy-by-design: admin overview must NEVER expose private project lists.
-  assert.equal("projects" in data, false);
-
-  const revoke = await worker.fetch(
-    new Request("https://sync.example/v1/admin/tokens/tok_1/revoke", {
-      method: "POST",
-      headers: { Authorization: "Bearer super-admin-secret" },
-    }),
-    env,
-    dummyCtx,
-  );
-  assert.equal(revoke.status, 200);
-  assert.ok(tables.sync_tokens.get("tok_1").revoked_at > 0);
+test("the worker serves no HTML; the root answers health checks", async () => {
+  const { env } = createMockEnv();
+  for (const path of ["/account", "/admin", "/auth/done"]) {
+    const res = await call(env, path, { headers: { Accept: "text/html" } });
+    assert.equal(res.status, 401, path); // Pages are static assets, never served by the worker.
+  }
+  const root = await call(env, "/", { headers: { Accept: "text/html" } });
+  assert.equal((await root.json()).service, "glossa-sync");
 });
 
-test("user self-service portal UI and account overview / project deletion APIs", async () => {
-  const { env, tables, r2 } = createMockEnv();
-  const headers = { Authorization: "Bearer test-secret-token-12345" };
+test("GitHub callback reports its outcome to the portal in the URL fragment", async () => {
+  const { env } = createMockEnv({
+    GITHUB_CLIENT_ID: "id",
+    GITHUB_CLIENT_SECRET: "secret",
+    SESSION_SECRET: "session-secret",
+  });
+  const bad = await call(env, "/v1/auth/github/callback?code=abc&state=forged");
+  assert.equal(bad.status, 302);
+  const location = new URL(bad.headers.get("Location") ?? "");
+  assert.equal(location.pathname, "/auth/done");
+  assert.equal(location.search, "");
+  assert.equal(location.hash, "#error=STATE");
 
-  const portalRes = await worker.fetch(new Request("https://sync.example/account"), env, dummyCtx);
-  assert.equal(portalRes.status, 200);
-  assert.match(await portalRes.text(), /Glossa/);
+  const disabled = await call(createMockEnv().env, "/v1/auth/github/callback?code=a&state=b");
+  assert.equal(new URL(disabled.headers.get("Location") ?? "").hash, "#error=DISABLED");
+});
 
-  const rootHtml = await worker.fetch(
-    new Request("https://sync.example/", { headers: { Accept: "text/html" } }),
-    env,
-    dummyCtx,
-  );
-  assert.equal(rootHtml.status, 200);
-  assert.match(rootHtml.headers.get("Content-Type") ?? "", /text\/html/);
+test("admin overview is protected, private, and lists revoked tokens and the owner", async () => {
+  const { env, db } = createMockEnv({ ADMIN_TOKEN: "super-admin-secret" });
+  await insertUser(db, "usr_1", "alice", "glossa_alice");
+  db.prepare(
+    "INSERT INTO sync_tokens (id, user_id, token_hash, label, created_at, last_used_at, revoked_at) VALUES ('tok_old', 'usr_1', 'x', 'Old PC', 1, 1, 5)",
+  ).run();
+  await kvPush(env, [{ key: "theme", value: "nord", updatedAt: 1 }]);
 
-  const hash = await sha256Hex("sample");
-  tables.blobs.set(`owner:${hash}`, { user_id: "owner", hash, size: 6, created_at: 1 });
-  r2.set(`owner/blobs/${hash}`, Buffer.from("sample"));
-  tables.projects.set("owner:proj-alpha", {
-    user_id: "owner",
-    project_id: "proj-alpha",
+  assert.equal((await call(env, "/v1/admin/overview")).status, 401);
+
+  const admin = { Authorization: "Bearer super-admin-secret" };
+  const data = await (await call(env, "/v1/admin/overview", { headers: admin })).json();
+  assert.equal(data.counts.users, 1);
+  assert.equal(data.counts.active_tokens, 1);
+  assert.equal(data.tokens.length, 2);
+  assert.equal(data.owner.kv_count, 1);
+  assert.equal("projects" in data, false);
+
+  const revoke = await call(env, "/v1/admin/tokens/tok_usr_1/revoke", {
+    method: "POST",
+    headers: admin,
+  });
+  assert.equal(revoke.status, 200);
+  const row = db.prepare("SELECT revoked_at FROM sync_tokens WHERE id = 'tok_usr_1'").get();
+  assert.ok(row.revoked_at > 0);
+});
+
+test("admin delete removes every trace of a user, including untracked R2 objects", async () => {
+  const { env, db, r2 } = createMockEnv({ ADMIN_TOKEN: "super-admin-secret" });
+  await insertUser(db, "usr_9", "mallory", "glossa_m");
+  const m = { Authorization: "Bearer glossa_m" };
+  await putBlob(env, "data", m);
+  r2.set("usr_9/blobs/orphan", Buffer.from("x"));
+  r2.set("usr_90/blobs/other-user", Buffer.from("y"));
+
+  const res = await call(env, "/v1/admin/users/usr_9", {
+    method: "DELETE",
+    headers: { Authorization: "Bearer super-admin-secret" },
+  });
+  assert.equal(res.status, 200);
+  assert.deepEqual([...r2.keys()], ["usr_90/blobs/other-user"]);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM users").get().n, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sync_tokens").get().n, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM blobs").get().n, 0);
+});
+
+test("user self-service portal: overview, project removal and account deletion", async () => {
+  const { env, db, r2 } = createMockEnv();
+  const { hash } = await putBlob(env, "sample");
+  db.prepare("UPDATE blobs SET created_at = 1").run();
+  await commitManifest(env, "proj-alpha", {
     name: "Private Paper",
-    revision: 1,
-    manifest_json: JSON.stringify([{ path: "a.tex", hash, size: 6 }]),
-    file_count: 1,
-    total_bytes: 6,
-    encrypted: 1,
-    updated_at: 100,
+    encrypted: true,
+    files: [{ path: "a.tex", hash, size: 6, mtime: 1 }],
   });
 
-  const accRes = await worker.fetch(
-    new Request("https://sync.example/v1/account/overview", { headers }),
-    env,
-    dummyCtx,
-  );
-  assert.equal(accRes.status, 200);
-  const acc = await accRes.json();
+  const acc = await (await call(env, "/v1/account/overview", { headers: OWNER })).json();
   assert.equal(acc.projects.length, 1);
   assert.equal(acc.projects[0].name, "Private Paper");
+  assert.equal(acc.projects[0].encrypted, true);
+  assert.equal(acc.quota.usedBytes, 6);
 
-  const delRes = await worker.fetch(
-    new Request("https://sync.example/v1/sync/projects/proj-alpha", {
-      method: "DELETE",
-      headers,
-    }),
-    env,
-    dummyCtx,
-  );
-  assert.equal(delRes.status, 200);
-  const delBody = await delRes.json();
-  assert.equal(delBody.freedBlobs, 1);
-  assert.equal(tables.projects.size, 0);
+  const del = await call(env, "/v1/sync/projects/proj-alpha", { method: "DELETE", headers: OWNER });
+  assert.equal(del.status, 200);
+  assert.equal((await del.json()).freedBlobs, 1);
   assert.equal(r2.size, 0);
+
+  await putBlob(env, "more");
+  await kvPush(env, [{ key: "theme", value: "nord", updatedAt: 1 }]);
+  const wipe = await call(env, "/v1/account", { method: "DELETE", headers: OWNER });
+  assert.equal(wipe.status, 200);
+  assert.equal(r2.size, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM kv_entries").get().n, 0);
 });

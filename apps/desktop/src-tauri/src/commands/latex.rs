@@ -1,5 +1,7 @@
 use super::tex_env::{find_tex_program, tex_environment_path, tex_search_paths};
-use super::util::{cli_command, command};
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+use super::util::cli_command;
+use super::util::command;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -144,6 +146,7 @@ pub async fn latex_detect_compilers() -> Result<LaTeXCompilersStatus, String> {
     })
 }
 
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
 fn has_any_compiler(status: &LaTeXCompilersStatus) -> bool {
     status.pdflatex.available
         || status.xelatex.available
@@ -151,6 +154,7 @@ fn has_any_compiler(status: &LaTeXCompilersStatus) -> bool {
         || status.latexmk.available
 }
 
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 async fn is_compiler_detectable_after_install() -> bool {
     match latex_detect_compilers().await {
         Ok(status) => has_any_compiler(&status),

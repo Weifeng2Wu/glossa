@@ -117,7 +117,7 @@ async fn stop_child(child: &mut Child) {
             .await;
         #[cfg(unix)]
         let _ = command("/bin/kill")
-            .args(["-KILL", &format!("-{pid}")])
+            .args(["-s", "KILL", "--", &format!("-{pid}")])
             .output()
             .await;
     }
@@ -360,6 +360,8 @@ mod tests {
         cmd.args(["/C", "more"]);
         #[cfg(not(windows))]
         let mut cmd = Command::new("cat");
+        #[cfg(unix)]
+        cmd.process_group(0);
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::null())

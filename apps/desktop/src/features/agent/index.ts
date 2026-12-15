@@ -16,6 +16,7 @@ export {
 } from "./components/external-agent-settings";
 export { MemorySettings } from "./components/memory-settings";
 export { SkillsSettings } from "./components/skills-settings";
+export { SubagentsSettings } from "./components/subagents-settings";
 export { useAgentReview } from "./lib/use-agent-review";
 export const ExternalAgentPanel = dynamic(
   () => import("./components/external-agent-panel").then((module) => module.ExternalAgentPanel),

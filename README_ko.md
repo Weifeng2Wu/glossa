@@ -120,6 +120,7 @@ open "/Applications/Glossa.app"
 | 문헌 탐색, 구독, 인용 네트워크, 철회 점검 | arXiv, Crossref, OpenAlex, Semantic Scholar | 검색어와 필터. 논문을 추가하면 오픈 액세스 PDF를 내려받습니다 |
 | 번역 | 선택한 서비스(기본값 Bilibili Index-Translate) | 선택한 텍스트나 번역할 제목만 |
 | AI 빠른 읽기, Agent | 설정한 모델 또는 연결한 ACP Agent | 메시지와 첨부한 맥락. 빠른 읽기는 논문의 제목, 저자, 게재처, 링크, 초록을 보냅니다 |
+| 서브 Agent 위임 | 사용자가 활성화한 외부 Agent | 위임된 작업 내용과 공유 메모리(다중 Agent 협업을 켠 뒤에만) |
 | 문법 검사 | 내 LanguageTool 서버 | 검사할 텍스트(설정한 뒤에만) |
 | 의미 검색 | 내 임베딩 엔드포인트 | 제목, 메타데이터, 색인된 PDF 텍스트의 앞부분(설정한 뒤에만) |
 | Zotero 가져오기 | api.zotero.org | 시스템 자격 증명 저장소에 보관된 API 키 |

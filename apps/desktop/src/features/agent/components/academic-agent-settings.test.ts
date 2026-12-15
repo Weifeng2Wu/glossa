@@ -115,6 +115,8 @@ function createAgent(overrides: Partial<AcademicAgentController> = {}): Academic
     dirty: true,
     messages: [],
     permissions: [],
+    subagentRuns: [],
+    cancelSubagentTask: vi.fn(),
     input: "",
     setInput: vi.fn(),
     error: null,

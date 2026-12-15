@@ -105,6 +105,10 @@ export type AcpPermission = {
   details?: string;
   options: { optionId: string; name: string; kind: string }[];
 };
+export type AcpPermissionPolicy = (
+  toolCall: RecordValue,
+  options: AcpPermission["options"],
+) => string | null | undefined;
 export type AcpEvent =
   | { type: "text"; text: string }
   | { type: "image_saved"; path: string; relativePath: string; mimeType: string }
@@ -205,6 +209,7 @@ export class AcpClient {
       methods: AcpAuthMethod[],
       signal: AbortSignal,
     ) => Promise<string | null>,
+    private permissionPolicy?: AcpPermissionPolicy,
   ) {}
 
   async connect(
@@ -402,15 +407,18 @@ export class AcpClient {
     }
     if (typeof id !== "number" && typeof id !== "string") return;
     if (message.method === "session/request_permission" && params.sessionId === this.sessionId) {
+      const toolCall = asRecord(params.toolCall);
       const permission = {
         id,
         // Empty when the Agent names no tool; the panel then shows its own label.
-        title: String(asRecord(params.toolCall).title ?? ""),
+        title: String(toolCall.title ?? ""),
         details: JSON.stringify(params.toolCall ?? {}, null, 2).slice(0, 16384),
         options: permissionOptions(params.options),
       };
       this.permissions.set(id, permission);
-      const automatic = automaticPermission(this.permissionMode(), permission.options);
+      const automatic = this.permissionPolicy
+        ? this.permissionPolicy(toolCall, permission.options)
+        : automaticPermission(this.permissionMode(), permission.options);
       if (automatic !== undefined)
         void this.respondPermission(id, automatic).catch(() => this.transportFailed());
       else this.onEvent({ type: "permission", permission });

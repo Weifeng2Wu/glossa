@@ -7,6 +7,7 @@ import {
   AcademicAgentSettings,
   type AgentSelectionController,
   ExternalAgentSettings,
+  SubagentsSettings,
 } from "@/features/agent";
 import { useI18n } from "@/features/i18n";
 
@@ -65,7 +66,12 @@ export function AgentConnectionSettings({
           </label>
         ))}
       </div>
-      {mode === "builtin" && <AcademicAgentSettings agent={agent} showPreferences={false} />}
+      {mode === "builtin" && (
+        <>
+          <AcademicAgentSettings agent={agent} showPreferences={false} />
+          <SubagentsSettings agent={agent} />
+        </>
+      )}
       {mode === "external" && <ExternalAgentSettings selection={selection} />}
       <AcademicAgentSettings agent={agent} external />
     </div>

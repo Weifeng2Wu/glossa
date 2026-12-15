@@ -120,6 +120,7 @@ Your projects stay on your computer. Glossa goes online only for what you ask of
 | Literature discovery, feeds, citation network, retraction checks | arXiv, Crossref, OpenAlex, Semantic Scholar | Your search terms and filters; adding a paper downloads its open-access PDF |
 | Translation | The service you choose (Bilibili Index-Translate by default) | Only the text you select or the titles you translate |
 | AI quick read, Agent | The model you configure, or the ACP agent you connect | Your messages and the context you attach; for a quick read, the paper's title, authors, venue, link and abstract |
+| Sub-agent delegation | The external ACP agents you enable | Delegated task instructions and shared memory, only after you enable multi-agent collaboration |
 | Grammar checks | Your LanguageTool server | The text being checked, only after you set one up |
 | Semantic search | Your embeddings endpoint | Titles, metadata and the start of indexed PDF text, only after you set one up |
 | Zotero pull | api.zotero.org | Your API key, from the system credential store |

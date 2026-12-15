@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { LocalizedError } from "@/features/i18n";
 import type { ModelCapabilities } from "../../../../../../packages/academic-agent/src/model-capabilities.mjs";
+import type { ExternalAgentId } from "./external-agent-catalog";
 
 export type { ModelCapabilities } from "../../../../../../packages/academic-agent/src/model-capabilities.mjs";
 export type ModelDiscoveryResult = {
@@ -45,6 +46,28 @@ export type ConversationSummary = {
 export type ConversationPreview = ConversationSummary & {
   messages: (AcademicMessage & { id: string })[];
 };
+export type SubagentEntryConfig = {
+  id: ExternalAgentId;
+  enabled: boolean;
+  specialty: string;
+};
+export type SubagentsConfig = {
+  enabled: boolean;
+  agents: SubagentEntryConfig[];
+};
+export type SubagentTaskRequest = {
+  agentId: ExternalAgentId;
+  task: string;
+  timeoutSec: number;
+};
+export type SubagentTaskResult = {
+  agentId: ExternalAgentId;
+  ok: boolean;
+  summary?: string;
+  error?: string;
+  durationMs: number;
+  cancelled?: boolean;
+};
 export type AcademicConfig = {
   provider: string;
   protocol: "" | "openai" | "anthropic" | "gemini";
@@ -58,6 +81,7 @@ export type AcademicConfig = {
   answerLanguage: "zh" | "en" | "ko";
   skillIds: string[];
   permissionMode: "restricted" | "ask" | "auto";
+  subagents?: SubagentsConfig;
 };
 export type ApiKeyConfig = Pick<AcademicConfig, "protocol" | "provider" | "baseUrl"> & {
   model?: string;
@@ -81,6 +105,7 @@ export type AcademicEvent =
   | { type: "text_delta"; turnId: string; text: string }
   | ({ type: "permission_request" } & EditPermission)
   | { type: "permission_resolved"; id: string }
+  | { type: "subagent_request"; id: string; tasks: SubagentTaskRequest[] }
   | { type: "tool_start" | "tool_end"; tool: string; callId: string; isError?: boolean }
   | { type: "image_generated"; path: string; relativePath: string; mimeType: string }
   | { type: "status"; status: string }

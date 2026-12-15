@@ -22,14 +22,25 @@ import {
 import { readConfig } from "./academic-config";
 import type { ChatImage } from "./chat-input";
 import { prepareChatVision } from "./chat-vision";
+import { EXTERNAL_AGENTS } from "./external-agent-catalog";
 import { buildSharedMemoryPrompt, MEMORY_CHANGED_EVENT } from "./memory";
 import { withPaperContext } from "./paper-context";
 import { withSelectionContext } from "./selection-context";
+import {
+  type SubagentRunCard,
+  type SubagentRunHandle,
+  startSubagentDelegation,
+} from "./subagent-runner";
 import { useAgentApiKey } from "./use-agent-api-key";
 
 type DisplayMessage = AcademicMessage & { id: string };
 function displayMessages(messages: AcademicMessage[]): DisplayMessage[] {
   return messages.map((message) => ({ ...message, id: crypto.randomUUID() }));
+}
+
+function abortDelegations(map: Map<string, SubagentRunHandle>) {
+  for (const handle of map.values()) handle.cancelAll();
+  map.clear();
 }
 
 export function useAcademicAgent({
@@ -126,10 +137,19 @@ export function useAcademicAgent({
   }, []);
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [permissions, setPermissions] = useState<EditPermission[]>([]);
+  const [subagentRuns, setSubagentRuns] = useState<SubagentRunCard[]>([]);
   const [input, setInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [activity, setActivity] = useState("");
   const clientRef = useRef<AcademicClient | null>(null);
+  const activeDelegations = useRef(new Map<string, SubagentRunHandle>());
+  const configRef = useRef(config);
+  configRef.current = config;
+  const directoryRef = useRef(directory);
+  directoryRef.current = directory;
+  const cancelSubagentTask = (requestId: string, index: number) => {
+    activeDelegations.current.get(requestId)?.cancelTask(index);
+  };
   const receivedPending = useRef<string | null>(null);
   const streamingId = useRef<string | null>(null);
   const generatedImages = useRef<GeneratedImage[]>([]);
@@ -172,6 +192,7 @@ export function useAcademicAgent({
     setConfigured("");
     setMessages([]);
     setPermissions([]);
+    setSubagentRuns([]);
     setInput("");
     setError(null);
     setActivity("");
@@ -179,6 +200,7 @@ export function useAcademicAgent({
     receivedPending.current = null;
     streamingId.current = null;
     return () => {
+      abortDelegations(activeDelegations.current);
       visionAbort.current?.abort();
       lifecycle.current += 1;
       const client = clientRef.current;
@@ -193,6 +215,8 @@ export function useAcademicAgent({
     setWorking(false);
     setPermissions([]);
     if (!enabled) {
+      abortDelegations(activeDelegations.current);
+      setSubagentRuns([]);
       automaticAttempts.current = { connect: "", configure: "" };
       visionAbort.current?.abort();
       lifecycle.current += 1;
@@ -264,6 +288,51 @@ export function useAcademicAgent({
         setPermissions((current) => [...current, event]);
       } else if (event.type === "permission_resolved") {
         setPermissions((current) => current.filter((permission) => permission.id !== event.id));
+      } else if (event.type === "subagent_request") {
+        const startedAt = Date.now();
+        const cards: SubagentRunCard[] = event.tasks.map((task, index) => ({
+          id: `${event.id}:${index}`,
+          requestId: event.id,
+          index,
+          agentId: task.agentId,
+          task: task.task,
+          status: "running",
+          summary: "",
+          startedAt,
+        }));
+        setSubagentRuns((current) => [...current, ...cards]);
+        const cwd = directoryRef.current;
+        if (!cwd) {
+          const results = event.tasks.map((task) => ({
+            agentId: task.agentId,
+            ok: false,
+            error: translate.current("agent.openProject"),
+            durationMs: 0,
+          }));
+          void client.request("subagent_result", { requestId: event.id, results }).catch(() => {});
+          return;
+        }
+        const handle = startSubagentDelegation({
+          tasks: event.tasks,
+          cwd,
+          config: configRef.current,
+          translate: translate.current,
+          onTaskUpdate: (index, update) => {
+            const cardId = `${event.id}:${index}`;
+            setSubagentRuns((current) =>
+              current.map((card) => (card.id === cardId ? { ...card, ...update } : card)),
+            );
+          },
+        });
+        activeDelegations.current.set(event.id, handle);
+        void handle.promise.then((results) => {
+          activeDelegations.current.delete(event.id);
+          if (clientRef.current === client) {
+            void client
+              .request("subagent_result", { requestId: event.id, results })
+              .catch(() => {});
+          }
+        });
       } else if (event.type === "tool_start" || event.type === "tool_end") {
         setActivity(
           event.isError ? translate.current("agent.toolFailed", { tool: event.tool }) : event.tool,
@@ -280,6 +349,7 @@ export function useAcademicAgent({
         );
       } else if (event.type === "status") setActivity(event.status);
       else if (event.type === "fatal" || event.type === "exit") {
+        abortDelegations(activeDelegations.current);
         clientRef.current = null;
         setConnected(false);
         setSession(null);
@@ -550,6 +620,7 @@ export function useAcademicAgent({
         setConfigured("");
         setMessages([]);
         setPermissions([]);
+        setSubagentRuns([]);
         setActivity("");
       }
       return true;
@@ -573,8 +644,23 @@ export function useAcademicAgent({
       const effectivePersonalPrompt = [config.personalPrompt, memoryPrompt]
         .filter(Boolean)
         .join("\n\n");
+      const subagentsPayload = config.subagents?.enabled
+        ? {
+            enabled: true,
+            agents: config.subagents.agents
+              .filter((entry) => entry.enabled)
+              .map((entry) => ({
+                id: entry.id,
+                name:
+                  EXTERNAL_AGENTS.find((candidate) => candidate.id === entry.id)?.name ?? entry.id,
+                enabled: true,
+                specialty: entry.specialty,
+              })),
+          }
+        : undefined;
       const result = await requestOperation<SessionResult>("configure", {
         ...config,
+        subagents: subagentsPayload,
         personalPrompt: effectivePersonalPrompt,
         apiKey,
         imageGenerationApiKey,
@@ -586,6 +672,7 @@ export function useAcademicAgent({
       setConfigured(configuration);
       setMessages(displayMessages(result.messages));
       setPermissions([]);
+      setSubagentRuns([]);
       setActivity("");
       if (!preserveInput) setInput("");
       return true;
@@ -680,6 +767,7 @@ export function useAcademicAgent({
   }
 
   async function stop() {
+    abortDelegations(activeDelegations.current);
     visionAbort.current?.abort();
     try {
       await clientRef.current?.request("abort");
@@ -689,6 +777,7 @@ export function useAcademicAgent({
   }
 
   async function disconnect() {
+    abortDelegations(activeDelegations.current);
     visionAbort.current?.abort();
     const client = clientRef.current;
     clientRef.current = null;
@@ -796,6 +885,8 @@ export function useAcademicAgent({
     dirty,
     messages,
     permissions,
+    subagentRuns,
+    cancelSubagentTask,
     input,
     setInput,
     error: error ?? settingsSaveError,

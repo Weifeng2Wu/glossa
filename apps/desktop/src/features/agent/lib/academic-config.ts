@@ -1,6 +1,7 @@
 import { appStorage } from "@/lib/storage/app-storage";
 import { readCapabilityProfiles } from "../../../../../../packages/academic-agent/src/model-capabilities.mjs";
-import type { AcademicConfig } from "./academic-client";
+import type { AcademicConfig, SubagentEntryConfig, SubagentsConfig } from "./academic-client";
+import { EXTERNAL_AGENTS, type ExternalAgentId } from "./external-agent-catalog";
 
 export const DEFAULT_ACADEMIC_CONFIG: AcademicConfig = {
   provider: "glossa-custom",
@@ -19,6 +20,33 @@ function headerConfig(value: object): { customHeaders?: string } {
   return "customHeaders" in value && typeof value.customHeaders === "string"
     ? { customHeaders: value.customHeaders }
     : {};
+}
+
+const VALID_EXTERNAL_IDS = new Set<string>(EXTERNAL_AGENTS.map((entry) => entry.id));
+
+function subagentsConfig(value: object): { subagents?: SubagentsConfig } {
+  if (!("subagents" in value) || !value.subagents || typeof value.subagents !== "object") {
+    return {};
+  }
+  const raw = value.subagents as Record<string, unknown>;
+  const enabled = raw.enabled === true;
+  const agents: SubagentEntryConfig[] = [];
+  if (Array.isArray(raw.agents)) {
+    const seen = new Set<string>();
+    for (const item of raw.agents) {
+      if (!item || typeof item !== "object") continue;
+      const entry = item as Record<string, unknown>;
+      if (typeof entry.id !== "string" || !VALID_EXTERNAL_IDS.has(entry.id) || seen.has(entry.id))
+        continue;
+      seen.add(entry.id);
+      agents.push({
+        id: entry.id as ExternalAgentId,
+        enabled: entry.enabled === true,
+        specialty: typeof entry.specialty === "string" ? entry.specialty.slice(0, 500) : "",
+      });
+    }
+  }
+  return { subagents: { enabled, agents } };
 }
 
 export function readConfig(storageKey: string): AcademicConfig {
@@ -95,6 +123,7 @@ export function readConfig(storageKey: string): AcademicConfig {
                 value.allowEdits === true
               ? "ask"
               : "restricted",
+        ...subagentsConfig(value),
       };
     }
   } catch {}

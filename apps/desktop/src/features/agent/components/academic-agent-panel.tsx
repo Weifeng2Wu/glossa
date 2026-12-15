@@ -15,6 +15,7 @@ import { ChatEmptyState, ChatMessage } from "./chat-presentation";
 import { ConversationActions } from "./conversation-actions";
 import { ConversationHistory } from "./conversation-history";
 import { MarkdownText } from "./markdown-text";
+import { SubagentCards } from "./subagent-cards";
 
 export function AcademicAgentPanel({
   agent,
@@ -51,6 +52,8 @@ export function AcademicAgentPanel({
     dirty,
     messages,
     permissions,
+    subagentRuns,
+    cancelSubagentTask,
     input,
     setInput,
     error,
@@ -178,6 +181,13 @@ export function AcademicAgentPanel({
                 </ChatMessage>
               ))}
             </div>
+            {subagentRuns.length > 0 && (
+              <SubagentCards
+                runs={subagentRuns}
+                expanded={expanded}
+                onCancel={cancelSubagentTask}
+              />
+            )}
             {activity && (
               <p className="motion-fade text-xs text-muted-foreground">
                 {t("agent.statusLabel")} <span className="font-mono">{activity}</span>

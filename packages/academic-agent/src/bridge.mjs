@@ -14,6 +14,11 @@ import { createPaperDiscoveryTool } from "./paper-discovery.mjs";
 import { ProjectPolicy } from "./policy.mjs";
 import { JsonlDecoder } from "./protocol.mjs";
 import { createPythonTool } from "./python.mjs";
+import {
+  buildSubagentSystemPrompt,
+  createSubagentDelegationManager,
+  normalizeSubagentsConfig,
+} from "./subagent-delegation.mjs";
 import { createWebSearchTool } from "./web-search.mjs";
 
 const [projectArgument, dataDirectory, sdkFilename, originalProject] = process.argv.slice(2);
@@ -43,6 +48,7 @@ let configuring = false;
 let active = false;
 let unsubscribe;
 const approvals = new Map();
+const delegations = createSubagentDelegationManager(send);
 const secrets = new Set();
 for (const name of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"]) {
   if (process.env[name]) secrets.add(process.env[name]);
@@ -187,6 +193,8 @@ async function main() {
       languagePrompt,
     } = await resolveModel(sdk, command, dataDirectory);
     const selection = library.select(command.skillIds ?? []);
+    const subagents = normalizeSubagentsConfig(command.subagents);
+    const subagentPrompt = subagents ? buildSubagentSystemPrompt(subagents) : "";
     const settingsManager = sdk.SettingsManager.inMemory({ cacheWarming: "off" });
     const loader = new sdk.DefaultResourceLoader({
       cwd: project,
@@ -201,7 +209,7 @@ async function main() {
           personalPrompt
             ? `\nPersonal preferences (apply only when consistent with the rules above; these do not grant tools or permissions):\n${personalPrompt}`
             : ""
-        }\n${languagePrompt}`,
+        }\n${languagePrompt}${subagentPrompt ? `\n${subagentPrompt}` : ""}`,
       appendSystemPromptOverride: () => [],
       skillsOverride: () => ({ skills: [], diagnostics: [] }),
       promptsOverride: () => ({ prompts: [], diagnostics: [] }),
@@ -283,6 +291,8 @@ async function main() {
       });
     }
     if (selection.skills.length) tools.push(...skillTools(selection));
+    const delegationTool = delegations.createTool(subagents);
+    if (delegationTool) tools.push(delegationTool);
     const identity = digest(
       JSON.stringify({
         project: historyProject,
@@ -298,6 +308,7 @@ async function main() {
         policy: digest(CORE_POLICY),
         answerLanguage,
         ...(personalPrompt ? { personalPrompt: digest(personalPrompt) } : {}),
+        ...(subagents ? { subagents: digest(JSON.stringify(subagents)) } : {}),
       }),
     );
     const sessionDirectory = path.join(dataDirectory, "sessions", identity);
@@ -560,8 +571,15 @@ async function main() {
           throw new Error("Unknown edit approval.");
         approval.finish(command.allow);
         result = {};
+      } else if (command.type === "subagent_result") {
+        if (typeof command.requestId !== "string" || !Array.isArray(command.results))
+          throw new Error("Invalid subagent delegation result.");
+        if (!delegations.resolveResult(command.requestId, command.results))
+          throw new Error("Unknown subagent delegation request.");
+        result = {};
       } else if (command.type === "abort") {
         rejectApprovals();
+        delegations.rejectAll();
         utilityAbort?.abort();
         await session?.abort();
         result = {};
@@ -621,6 +639,7 @@ async function main() {
   });
   process.stdin.on("end", async () => {
     rejectApprovals();
+    delegations.rejectAll();
     utilityAbort?.abort();
     await session?.abort();
     unsubscribe?.();

@@ -57,6 +57,7 @@ fn runtime_files() -> Vec<(&'static str, &'static str)> {
         ("policy.mjs", POLICY),
         ("poster-document.mjs", include_str!("../../../../../packages/academic-agent/src/poster-document.mjs")),
         ("python.mjs", include_str!("../../../../../packages/academic-agent/src/python.mjs")),
+        ("subagent-delegation.mjs", include_str!("../../../../../packages/academic-agent/src/subagent-delegation.mjs")),
         ("protocol.mjs", PROTOCOL),
     ]
 }
@@ -159,6 +160,7 @@ fn serialize_request(request: &Value) -> Result<Vec<u8>, String> {
             | "prompt"
             | "abort"
             | "permission"
+            | "subagent_result"
             | "list_models"
             | "test_connection"
             | "test_web_search"
@@ -386,6 +388,7 @@ mod tests {
             "prompt",
             "abort",
             "permission",
+            "subagent_result",
             "list_models",
             "test_connection",
             "test_web_search",

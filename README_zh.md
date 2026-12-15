@@ -120,6 +120,7 @@ open "/Applications/Glossa.app"
 | 文献发现、订阅、引用网络、撤稿检查 | arXiv、Crossref、OpenAlex、Semantic Scholar | 你的检索词和筛选条件；加入论文时会下载它的开放获取 PDF |
 | 翻译 | 你选择的服务（默认 Bilibili Index-Translate） | 仅你选中的文字或要翻译的标题 |
 | AI 速读、Agent | 你配置的模型，或你连接的 ACP Agent | 你的消息和你附上的上下文；AI 速读会发送论文的标题、作者、出处、链接和摘要 |
+| 子 Agent 委派 | 你启用的外部 Agent | 委派的任务内容与共享记忆，仅在你开启多 Agent 协作后 |
 | 语法检查 | 你的 LanguageTool 服务器 | 被检查的文字，仅在你配置之后 |
 | 语义检索 | 你的嵌入模型端点 | 标题、元数据和已索引 PDF 的开头部分，仅在你配置之后 |
 | Zotero 拉取 | api.zotero.org | 你的 API Key（保存在系统凭据库中） |

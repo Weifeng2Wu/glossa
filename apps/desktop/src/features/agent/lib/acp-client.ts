@@ -10,6 +10,7 @@ import { buildSharedMemoryPrompt } from "./memory";
 type RpcId = string | number;
 type RecordValue = Record<string, unknown>;
 export type AcpAuthMethod = { id: string; name: string; description?: string };
+export type AcpRuntimePurpose = "panel" | "subagent";
 
 class AcpRpcError extends Error {
   constructor(
@@ -211,6 +212,7 @@ export class AcpClient {
     cwd: string,
     launch?: LaunchOverride,
     replaceExisting = false,
+    purpose: AcpRuntimePurpose = "panel",
   ) {
     this.workspaceDirectory = cwd;
     const early: Envelope[] = [];
@@ -224,6 +226,7 @@ export class AcpClient {
         agentId,
         launch: launch ?? null,
         replaceExisting,
+        purpose,
       });
       const runtimeId = await this.starting;
       if (this.disposed) {

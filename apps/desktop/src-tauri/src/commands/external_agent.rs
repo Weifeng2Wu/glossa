@@ -17,10 +17,67 @@ use tokio::{
     process::{Child, ChildStdin, Command},
 };
 
+const MAX_SUBAGENT_RUNTIMES: usize = 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RuntimePurpose {
+    Panel,
+    Subagent,
+}
+
+fn parse_purpose(raw: Option<&str>) -> Result<RuntimePurpose, String> {
+    match raw {
+        None | Some("panel") => Ok(RuntimePurpose::Panel),
+        Some("subagent") => Ok(RuntimePurpose::Subagent),
+        Some(_) => Err("Unknown ACP runtime purpose.".into()),
+    }
+}
+
 struct Runtime {
     child: Child,
     stdin: ChildStdin,
     project: PathBuf,
+    purpose: RuntimePurpose,
+}
+
+fn prepare_runtime_slot(
+    runtimes: &mut HashMap<String, Runtime>,
+    purpose: RuntimePurpose,
+    replace_existing: bool,
+) -> Result<Vec<Runtime>, String> {
+    match purpose {
+        RuntimePurpose::Panel => {
+            let panel_ids: Vec<String> = runtimes
+                .iter()
+                .filter_map(|(id, runtime)| {
+                    (runtime.purpose == RuntimePurpose::Panel).then(|| id.clone())
+                })
+                .collect();
+            if panel_ids.is_empty() {
+                return Ok(Vec::new());
+            }
+            if !replace_existing {
+                return Err(
+                    "ACP runtime already connected. Disconnect it before starting a replacement."
+                        .into(),
+                );
+            }
+            Ok(panel_ids
+                .into_iter()
+                .filter_map(|id| runtimes.remove(&id))
+                .collect())
+        }
+        RuntimePurpose::Subagent => {
+            let active_subagents = runtimes
+                .values()
+                .filter(|runtime| runtime.purpose == RuntimePurpose::Subagent)
+                .count();
+            if active_subagents >= MAX_SUBAGENT_RUNTIMES {
+                return Err("Too many sub-agents running.".into());
+            }
+            Ok(Vec::new())
+        }
+    }
 }
 
 #[derive(Default)]
@@ -294,6 +351,90 @@ mod tests {
         state.stop_all().await;
         assert!(state.shutdown_complete());
         assert!(state.runtimes.lock().await.is_empty());
+    }
+
+    fn spawn_dummy_runtime(purpose: RuntimePurpose) -> Runtime {
+        #[cfg(windows)]
+        let mut cmd = Command::new("cmd");
+        #[cfg(windows)]
+        cmd.args(["/C", "more"]);
+        #[cfg(not(windows))]
+        let mut cmd = Command::new("cat");
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("spawn dummy process");
+        let stdin = child.stdin.take().expect("dummy stdin");
+        Runtime {
+            child,
+            stdin,
+            project: PathBuf::from("."),
+            purpose,
+        }
+    }
+
+    #[tokio::test]
+    async fn multi_runtime_policy_allows_panel_and_up_to_three_subagents() {
+        let state = ExternalAgentState::default();
+        {
+            let mut guard = state.runtimes.lock().await;
+            // Start panel runtime
+            let replaced = prepare_runtime_slot(&mut guard, RuntimePurpose::Panel, false).unwrap();
+            assert!(replaced.is_empty());
+            guard.insert("panel-1".into(), spawn_dummy_runtime(RuntimePurpose::Panel));
+
+            // Second panel without replace_existing is rejected
+            assert!(prepare_runtime_slot(&mut guard, RuntimePurpose::Panel, false).is_err());
+
+            // Up to 3 subagents can run alongside the panel runtime
+            for idx in 1..=3 {
+                let replaced =
+                    prepare_runtime_slot(&mut guard, RuntimePurpose::Subagent, false).unwrap();
+                assert!(replaced.is_empty());
+                guard.insert(
+                    format!("sub-{idx}"),
+                    spawn_dummy_runtime(RuntimePurpose::Subagent),
+                );
+            }
+
+            // 4th subagent is rejected with clear error
+            let fourth = prepare_runtime_slot(&mut guard, RuntimePurpose::Subagent, false);
+            assert_eq!(fourth.err().as_deref(), Some("Too many sub-agents running."));
+
+            // replace_existing for panel replaces ONLY the panel runtime, keeping all 3 subagents
+            let mut replaced =
+                prepare_runtime_slot(&mut guard, RuntimePurpose::Panel, true).unwrap();
+            assert_eq!(replaced.len(), 1);
+            assert_eq!(replaced[0].purpose, RuntimePurpose::Panel);
+            for runtime in &mut replaced {
+                let _ = runtime.stdin.shutdown().await;
+                stop_child(&mut runtime.child).await;
+            }
+            guard.insert("panel-2".into(), spawn_dummy_runtime(RuntimePurpose::Panel));
+            assert!(guard.contains_key("panel-2"));
+            assert!(guard.contains_key("sub-1"));
+            assert!(guard.contains_key("sub-2"));
+            assert!(guard.contains_key("sub-3"));
+            assert!(!guard.contains_key("panel-1"));
+        }
+
+        // stop_all clears panel and all subagent runtimes
+        state.stop_all().await;
+        assert!(state.runtimes.lock().await.is_empty());
+    }
+
+    #[test]
+    fn parse_purpose_defaults_and_rejects_unknown_values() {
+        assert_eq!(parse_purpose(None).unwrap(), RuntimePurpose::Panel);
+        assert_eq!(parse_purpose(Some("panel")).unwrap(), RuntimePurpose::Panel);
+        assert_eq!(
+            parse_purpose(Some("subagent")).unwrap(),
+            RuntimePurpose::Subagent
+        );
+        assert!(parse_purpose(Some("other")).is_err());
     }
 
     #[test]
@@ -948,7 +1089,9 @@ pub async fn external_agent_start(
     agent_id: String,
     launch: Option<LaunchOverride>,
     replace_existing: Option<bool>,
+    purpose: Option<String>,
 ) -> Result<String, String> {
+    let purpose = parse_purpose(purpose.as_deref())?;
     let entry = agent(&agent_id)?;
     let project_path = project
         .lock()
@@ -991,15 +1134,10 @@ pub async fn external_agent_start(
     if state.shutting_down.load(Ordering::SeqCst) {
         return Err("Glossa is shutting down.".into());
     }
-    if !guard.is_empty() {
-        if replace_existing.unwrap_or(false) {
-            for (_, mut runtime) in guard.drain() {
-                let _ = runtime.stdin.shutdown().await;
-                stop_child(&mut runtime.child).await;
-            }
-        } else {
-            return Err("ACP runtime already connected. Disconnect it before starting a replacement.".into());
-        }
+    let replaced = prepare_runtime_slot(&mut guard, purpose, replace_existing.unwrap_or(false))?;
+    for mut runtime in replaced {
+        let _ = runtime.stdin.shutdown().await;
+        stop_child(&mut runtime.child).await;
     }
     let roots = all_agent_roots(&app)?;
     let paths = agent_search_directories(&roots, entry.id, cli_search_paths());
@@ -1082,6 +1220,7 @@ pub async fn external_agent_start(
             child,
             stdin,
             project: project_path,
+            purpose,
         },
     );
     Ok(id)

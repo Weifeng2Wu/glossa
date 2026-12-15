@@ -74,6 +74,7 @@ describe("settings navigation", () => {
       createElement(I18nProvider, null, createElement(SettingsPage, { initialTab: "sync" })),
     );
     expect(sync).toContain("Sync and backup");
+    expect(sync).toContain("Cloudflare Sync");
     expect(sync).toContain("R2 / S3 backup");
     expect(sync).toContain("GitHub");
     expect(sync).toContain("Automatic backup");
@@ -109,11 +110,11 @@ describe("settings navigation", () => {
       expect(markup).toMatch(new RegExp(`<h2[^>]*>${heading}</h2>`));
     }
   });
-  it("offers Google as the default in a dedicated translation category, without resetting editor preferences", () => {
+  it("offers Bilibili Index-Translate as the default in a dedicated translation category, without resetting editor preferences", () => {
     const markup = renderToStaticMarkup(
       createElement(I18nProvider, null, createElement(SettingsPage, { initialTab: "translation" })),
     );
-    expect(markup).toContain(">Google<");
+    expect(markup).toContain(">Bilibili Index-Translate<");
     expect(markup).not.toContain("Basic translation needs no API key");
     expect(markup).not.toContain("keyless");
     expect(markup).not.toContain("Only explicit Translate");

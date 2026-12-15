@@ -1,6 +1,62 @@
 import type { TranslationDictionary } from "./en";
 
 export const zh: TranslationDictionary = {
+  cloudSync: {
+    title: "Cloudflare 云同步",
+    description:
+      "通过 Cloudflare Workers + D1 + R2 跨设备同步偏好设置、共享记忆、文献订阅以及项目文件与 PDF。",
+    serverMode: "同步服务模式",
+    modes: {
+      "self-hosted": "自建 Worker",
+      official: "官方托管",
+    },
+    deployButton: "一键部署自建 Worker",
+    openPortal: "管理云端空间",
+    officialQuotaNote:
+      "官方节点免费提供 100 MB 云空间，主要用于同步偏好设置与共享记忆；如需同步大型论文项目与 PDF，建议使用自建 Worker。",
+    progress: {
+      settings: "正在同步设置与共享记忆…",
+      scan: "正在扫描项目文件…",
+      prepare: "正在加密与校验文件…",
+      upload: "正在上传文件到云端…",
+      download: "正在下载云端更新…",
+      commit: "正在提交同步清单…",
+      done: "同步完成",
+    },
+    workerUrl: "Worker 地址（URL）",
+    token: "同步密钥（Sync Token）",
+    tokenPlaceholder: "粘贴自建 SYNC_TOKEN 或个人同步密钥",
+    showToken: "显示同步密钥",
+    hideToken: "隐藏同步密钥",
+    copyToken: "复制同步密钥",
+    tokenCopied: "已复制",
+    syncPassword: "同步密码",
+    syncPasswordPlaceholder: "设置一个自己好记的密码，多设备 GitHub 登录即可互通",
+    syncPasswordSaved: "已保存同步密码",
+    showSyncPassword: "显示同步密码",
+    hideSyncPassword: "隐藏同步密码",
+    githubSignIn: "使用 GitHub 登录获取密钥",
+    passphrase: "端到端加密口令（选填）",
+    passphrasePlaceholder: "选填 — 设置后在本地 AES-256-GCM 加密再上传",
+    passphraseSaved: "已本地保存加密口令",
+    e2eeActive: "已开启端到端加密",
+    e2eeOff: "未加密同步",
+    e2eeHint:
+      "口令仅保存在本机凭据库并通过 PBKDF2-SHA256 + AES-256-GCM 本地加密，服务端全程仅见密文。",
+    syncSettings: "同步设置与共享记忆",
+    syncProject: "同步当前项目文件与 PDF",
+    test: "测试连接",
+    syncNow: "立即同步",
+    saved: "同步凭据已保存。",
+    cleared: "已清除。",
+    urlRequired: "请先填写 Worker 地址。",
+    connected: "已连接：{user}",
+    unlimited: "不限",
+    synced: "同步完成。",
+    settingsSummary: "设置：推送 {pushed} 项，拉取 {pulled} 项",
+    projectSummary: "项目文件：上传 {uploaded} 个，下载 {downloaded} 个",
+    failed: "同步失败：{error}",
+  },
   cloudBackup: {
     title: "R2 / S3 备份",
     desktopOnly: "云备份需要在桌面应用中使用。",
@@ -1966,6 +2022,14 @@ export const zh: TranslationDictionary = {
       shellPath: "Shell 路径",
       shellPathDesc: "Shell 程序的完整路径。",
       shellPathPlaceholder: "例如 /bin/zsh 或 pwsh.exe",
+    },
+    syncTabs: {
+      cloud: "Cloudflare 云同步",
+      cloudTag: "推荐",
+      git: "Git 同步",
+      snapshot: "S3 / R2 快照备份",
+      snapshotDesc:
+        "高级单向定时快照归档到原始 S3 / R2 存储桶。如需多端同步设置、共享记忆与项目文件，请优先使用 Cloudflare 云同步。",
     },
     gitSection: {
       title: "Git",

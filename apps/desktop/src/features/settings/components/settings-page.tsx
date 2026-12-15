@@ -8,6 +8,8 @@ import {
   BrainIcon,
   CloudArrowUpIcon,
   GearIcon,
+  GitBranchIcon,
+  HardDrivesIcon,
   KeyboardIcon,
   MagnifyingGlassIcon,
   PuzzlePieceIcon,
@@ -30,7 +32,11 @@ import {
   MemorySettings,
   SkillsSettings,
 } from "@/features/agent";
-import { type CloudBackupController, CloudBackupSettings } from "@/features/backup";
+import {
+  type CloudBackupController,
+  CloudBackupSettings,
+  CloudSyncSettings,
+} from "@/features/backup";
 import { CITATION_STYLES, isBuiltInStyle, storedStyle, storeStyle } from "@/features/export";
 import { GitHubAuthSettings, type GitSyncController, GitSyncSettings } from "@/features/git";
 import { useI18n } from "@/features/i18n";
@@ -194,11 +200,13 @@ export function SettingsPage({
   const [activeTab, setActiveTab] = useState<SettingsCategory>(
     initialTab === "editor" ? "general" : initialTab,
   );
+  const [syncSubTab, setSyncSubTab] = useState<"cloudSync" | "git" | "cloudBackup">("cloudSync");
   const [searchQuery, setSearchQuery] = useState("");
   const [confirmRestore, setConfirmRestore] = useState(false);
   const [citationStyle, setCitationStyle] = useState(storedStyle);
   const guide = quickStart ? GUIDE[quickStart.step] : undefined;
   const currentTab = guide?.tab ?? activeTab;
+  const activeSyncSubTab = guide?.tab === "sync" && guide.anchor === "github" ? "git" : syncSubTab;
   const guideStep = quickStart ? QUICK_START_STEP_IDS[quickStart.step] : undefined;
   const searching = Boolean(normalizeSettingsQuery(searchQuery));
 
@@ -745,6 +753,13 @@ export function SettingsPage({
 
     // Sync and backup
     {
+      id: "cloudSync",
+      tab: "sync",
+      title: t("cloudSync.title"),
+      terms: ["Cloudflare", "Worker", "D1", "R2", "E2EE", t("cloudSync.title")],
+      render: () => <CloudSyncSettings projectPath={gitSync?.projectPath} />,
+    },
+    {
       id: "git",
       tab: "sync",
       title: t("settings.gitSection.title"),
@@ -840,7 +855,10 @@ export function SettingsPage({
       title: t("cloudBackup.title"),
       terms: [t("settings.categories.syncDesc"), "R2", "S3"],
       render: () => (
-        <SectionCard title={t("cloudBackup.title")}>
+        <SectionCard
+          title={t("cloudBackup.title")}
+          description={t("settings.syncTabs.snapshotDesc")}
+        >
           {cloudBackup ? (
             <div className="p-4">
               <CloudBackupSettings controller={cloudBackup} />
@@ -1161,11 +1179,78 @@ export function SettingsPage({
                     actions={restoreButton}
                   />
                 )}
+                {currentTab === "sync" && (
+                  <div
+                    role="tablist"
+                    aria-label={t("settings.categories.sync")}
+                    className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-surface p-1"
+                  >
+                    {(
+                      [
+                        {
+                          id: "cloudSync",
+                          label: t("settings.syncTabs.cloud"),
+                          tag: t("settings.syncTabs.cloudTag"),
+                          icon: CloudArrowUpIcon,
+                        },
+                        {
+                          id: "git",
+                          label: t("settings.syncTabs.git"),
+                          icon: GitBranchIcon,
+                        },
+                        {
+                          id: "cloudBackup",
+                          label: t("settings.syncTabs.snapshot"),
+                          icon: HardDrivesIcon,
+                        },
+                      ] as const
+                    ).map((tab) => {
+                      const TabIcon = tab.icon;
+                      const selected = activeSyncSubTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={selected}
+                          onClick={() => setSyncSubTab(tab.id)}
+                          className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
+                            selected
+                              ? "bg-background text-foreground shadow-xs ring-1 ring-border"
+                              : "text-foreground-secondary hover:bg-accent-hover hover:text-foreground"
+                          }`}
+                        >
+                          <TabIcon
+                            aria-hidden="true"
+                            weight={selected ? "fill" : "regular"}
+                            className={`size-3.5 shrink-0 ${selected ? "text-accent" : "text-muted-foreground"}`}
+                          />
+                          <span className="truncate">{tab.label}</span>
+                          {"tag" in tab && (
+                            <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                              {tab.tag}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 {sections
                   .filter((section) => section.tab === currentTab)
-                  .map((section) => (
-                    <Fragment key={section.id}>{renderSection(section, "")}</Fragment>
-                  ))}
+                  .map((section) =>
+                    currentTab === "sync" ? (
+                      <div
+                        key={section.id}
+                        role="tabpanel"
+                        hidden={activeSyncSubTab !== section.id}
+                      >
+                        {renderSection(section, "")}
+                      </div>
+                    ) : (
+                      <Fragment key={section.id}>{renderSection(section, "")}</Fragment>
+                    ),
+                  )}
               </div>
             )}
           </div>

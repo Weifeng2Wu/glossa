@@ -47,6 +47,7 @@ const KEYS = new Set([
   "glossa-quick-start-v1",
   "glossa-keyboard-shortcuts-v1",
   "glossa-auto-update-v1",
+  "glossa-cloud-sync-v1",
   "glossa-locale",
   "theme",
 ]);

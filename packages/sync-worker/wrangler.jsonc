@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "glossa-sync",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-03-01",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "AUTH_MODE": "auto",
+    "MAX_USER_BYTES": "0",
+    "MAX_BLOB_BYTES": "134217728"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "glossa-sync",
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BLOBS",
+      "bucket_name": "glossa-sync-blobs"
+    }
+  ]
+}

@@ -94,6 +94,14 @@ Your projects stay on your computer. Glossa goes online only for what you ask of
 
 Spell checking, full-text search, citation formatting and export run entirely offline.
 
+## Self-hosted Cloudflare Sync (optional)
+
+Sync your settings, shared Agent memory, feeds, and project files/PDFs across devices using **Cloudflare Workers + D1 + R2** (supports both single-token personal self-hosting and multi-user GitHub OAuth, with optional client-side AES-256-GCM end-to-end encryption):
+
+[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Weifeng2Wu/glossa/tree/main/packages/sync-worker)
+
+See [packages/sync-worker/README.md](packages/sync-worker/README.md) for D1 migration, single-token (`SYNC_TOKEN`), and multi-user GitHub OAuth setup instructions.
+
 ## Build from source
 
 Requires Node.js 24, pnpm 11 and the Rust toolchain (plus the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your platform).

@@ -1,0 +1,196 @@
+import { invoke } from "@tauri-apps/api/core";
+import { appStorage } from "@/lib/storage/app-storage";
+
+export const CLOUD_SYNC_STORAGE_KEY = "glossa-cloud-sync-v1";
+export const OFFICIAL_SYNC_URL = "https://sync.wik.im";
+export const DEPLOY_WORKER_URL =
+  "https://deploy.workers.cloudflare.com/?url=https://github.com/Weifeng2Wu/glossa/tree/main/packages/sync-worker";
+
+export type CloudSyncServerMode = "self-hosted" | "official";
+
+export type CloudSyncConfig = {
+  mode: CloudSyncServerMode;
+  workerUrl: string;
+  syncSettings: boolean;
+  syncProject: boolean;
+  lastSyncedAt: number | null;
+};
+
+export const DEFAULT_CLOUD_SYNC_CONFIG: CloudSyncConfig = {
+  mode: "self-hosted",
+  workerUrl: "",
+  syncSettings: true,
+  syncProject: true,
+  lastSyncedAt: null,
+};
+
+export type CloudSyncTestResult = {
+  ok: boolean;
+  health?: {
+    ok: boolean;
+    version?: string;
+    mode?: string;
+    githubOAuth?: boolean;
+  };
+  me?: {
+    userId: string;
+    login: string;
+    mode: string;
+    quota?: { usedBytes: number; maxBytes: number | null };
+  } | null;
+};
+
+export type CloudSyncProgressStage =
+  | "settings"
+  | "scan"
+  | "prepare"
+  | "upload"
+  | "download"
+  | "commit"
+  | "done";
+
+export type CloudSyncProgress = {
+  stage: CloudSyncProgressStage;
+  current: number;
+  total: number;
+  percent: number;
+};
+
+export type CloudSyncRunResult = {
+  ok: boolean;
+  settings?: {
+    pushed: number;
+    pulled: number;
+    encrypted: boolean;
+    serverTime: number;
+  } | null;
+  project?: {
+    projectId: string;
+    revision: number;
+    uploaded: number;
+    downloaded: number;
+    totalFiles: number;
+    encrypted: boolean;
+  } | null;
+};
+
+export function normalizeCloudSyncUrl(raw: string): string {
+  return raw.trim().replace(/\/+$/, "");
+}
+
+export function effectiveWorkerUrl(config: CloudSyncConfig): string {
+  return config.mode === "official"
+    ? normalizeCloudSyncUrl(config.workerUrl || OFFICIAL_SYNC_URL)
+    : normalizeCloudSyncUrl(config.workerUrl);
+}
+
+export function readCloudSyncConfig(): CloudSyncConfig {
+  try {
+    const parsed = JSON.parse(
+      appStorage.getItem(CLOUD_SYNC_STORAGE_KEY) ?? "{}",
+    ) as Partial<CloudSyncConfig>;
+    return {
+      mode: parsed.mode === "official" ? "official" : "self-hosted",
+      workerUrl: typeof parsed.workerUrl === "string" ? parsed.workerUrl : "",
+      syncSettings: parsed.syncSettings !== false,
+      syncProject: parsed.syncProject !== false,
+      lastSyncedAt:
+        typeof parsed.lastSyncedAt === "number" && Number.isFinite(parsed.lastSyncedAt)
+          ? parsed.lastSyncedAt
+          : null,
+    };
+  } catch {
+    return { ...DEFAULT_CLOUD_SYNC_CONFIG };
+  }
+}
+
+export function saveCloudSyncConfig(config: CloudSyncConfig): void {
+  try {
+    appStorage.setItem(CLOUD_SYNC_STORAGE_KEY, JSON.stringify(config));
+  } catch {}
+}
+
+export function syncTokenScope(workerUrl: string): string {
+  return JSON.stringify(["", "cloud-sync-token", normalizeCloudSyncUrl(workerUrl)]);
+}
+
+export function syncPassphraseScope(workerUrl: string): string {
+  return JSON.stringify(["", "cloud-sync-passphrase", normalizeCloudSyncUrl(workerUrl)]);
+}
+
+export async function readSyncCredentialsStatus(
+  workerUrl: string,
+): Promise<{ hasToken: boolean; hasPassphrase: boolean }> {
+  const url = normalizeCloudSyncUrl(workerUrl);
+  if (!url) return { hasToken: false, hasPassphrase: false };
+  const [token, passphrase] = await Promise.all([
+    invoke<string | null>("agent_api_key_read", { scope: syncTokenScope(url) }).catch(() => null),
+    invoke<string | null>("agent_api_key_read", { scope: syncPassphraseScope(url) }).catch(
+      () => null,
+    ),
+  ]);
+  return { hasToken: Boolean(token?.trim()), hasPassphrase: Boolean(passphrase) };
+}
+
+export async function readSyncToken(workerUrl: string): Promise<string | null> {
+  const url = normalizeCloudSyncUrl(workerUrl);
+  if (!url) return null;
+  const token = await invoke<string | null>("agent_api_key_read", {
+    scope: syncTokenScope(url),
+  }).catch(() => null);
+  return token?.trim() || null;
+}
+
+export function saveSyncToken(workerUrl: string, token: string): Promise<void> {
+  return invoke<void>("agent_api_key_write", {
+    scope: syncTokenScope(workerUrl),
+    apiKey: token.trim(),
+  });
+}
+
+export function clearSyncToken(workerUrl: string): Promise<void> {
+  return invoke<void>("agent_api_key_delete", { scope: syncTokenScope(workerUrl) });
+}
+
+export async function readSyncPassphrase(workerUrl: string): Promise<string | null> {
+  const url = normalizeCloudSyncUrl(workerUrl);
+  if (!url) return null;
+  const pass = await invoke<string | null>("agent_api_key_read", {
+    scope: syncPassphraseScope(url),
+  }).catch(() => null);
+  return pass || null;
+}
+
+export function saveSyncPassphrase(workerUrl: string, passphrase: string): Promise<void> {
+  return invoke<void>("agent_api_key_write", {
+    scope: syncPassphraseScope(workerUrl),
+    apiKey: passphrase,
+  });
+}
+
+export function clearSyncPassphrase(workerUrl: string): Promise<void> {
+  return invoke<void>("agent_api_key_delete", { scope: syncPassphraseScope(workerUrl) });
+}
+
+export function testCloudSync(workerUrl: string): Promise<CloudSyncTestResult> {
+  return invoke<CloudSyncTestResult>("cloud_sync_request", {
+    request: { type: "test", workerUrl: normalizeCloudSyncUrl(workerUrl) },
+  });
+}
+
+export function runCloudSyncNow(args: {
+  workerUrl: string;
+  projectPath?: string | null;
+  syncSettings: boolean;
+  syncProject: boolean;
+}): Promise<CloudSyncRunResult> {
+  return invoke<CloudSyncRunResult>("cloud_sync_request", {
+    request: {
+      type: "sync_all",
+      workerUrl: normalizeCloudSyncUrl(args.workerUrl),
+      ...(args.projectPath ? { projectPath: args.projectPath } : {}),
+      syncSettings: args.syncSettings,
+      syncProject: args.syncProject,
+    },
+  });
+}

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 const keys = new Set([
   "glossa-auto-update-v1",
+  "glossa-cloud-sync-v1",
   "editor-settings",
   "latex-settings",
   "recent-projects",

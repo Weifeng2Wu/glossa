@@ -1,6 +1,62 @@
 import type { TranslationDictionary } from "./en";
 
 export const ko: TranslationDictionary = {
+  cloudSync: {
+    title: "Cloudflare 클라우드 동기화",
+    description:
+      "Cloudflare Workers + D1 + R2를 통해 설정, 공유 메모리, 구독 및 프로젝트 파일/PDF를 여러 기기에서 동기화합니다.",
+    serverMode: "동기화 서버 모드",
+    modes: {
+      "self-hosted": "자체 호스팅 Worker",
+      official: "공식 호스팅",
+    },
+    deployButton: "Worker 원클릭 배포",
+    openPortal: "클라우드 공간 관리",
+    officialQuotaNote:
+      "공식 노드는 설정 및 공유 메모리 동기화용으로 100 MB 무료 공간을 제공합니다. 대용량 논문 프로젝트와 PDF는 자체 호스팅 Worker를 권장합니다.",
+    progress: {
+      settings: "설정 및 메모리 동기화 중…",
+      scan: "프로젝트 파일 스캔 중…",
+      prepare: "파일 암호화 및 해시 계산 중…",
+      upload: "클라우드에 파일 업로드 중…",
+      download: "원격 파일 다운로드 중…",
+      commit: "동기화 매니페스트 커밋 중…",
+      done: "동기화 완료",
+    },
+    workerUrl: "Worker URL",
+    token: "동기화 토큰 (Sync Token)",
+    tokenPlaceholder: "SYNC_TOKEN 또는 개인 동기화 토큰 붙여넣기",
+    showToken: "동기화 토큰 보기",
+    hideToken: "동기화 토큰 숨기기",
+    copyToken: "동기화 토큰 복사",
+    tokenCopied: "복사됨",
+    syncPassword: "동기화 비밀번호",
+    syncPasswordPlaceholder: "기억하기 쉬운 비밀번호를 입력하면 여러 기기에서 자동 연동됩니다",
+    syncPasswordSaved: "동기화 비밀번호가 저장됨",
+    showSyncPassword: "동기화 비밀번호 보기",
+    hideSyncPassword: "동기화 비밀번호 숨기기",
+    githubSignIn: "GitHub로 로그인하여 토큰 발급",
+    passphrase: "종단 간 암호화 암호문 (선택)",
+    passphrasePlaceholder: "선택 사항 — 업로드 전 로컬에서 AES-256-GCM으로 암호화합니다",
+    passphraseSaved: "로컬에 암호문이 저장됨",
+    e2eeActive: "종단 간 암호화 활성",
+    e2eeOff: "암호화 안 함",
+    e2eeHint:
+      "암호문은 로컬에서 PBKDF2-SHA256 + AES-256-GCM 키 파생에만 사용되며 서버로 전송되지 않습니다.",
+    syncSettings: "설정 및 공유 메모리 동기화",
+    syncProject: "현재 프로젝트 파일 및 PDF 동기화",
+    test: "연결 테스트",
+    syncNow: "지금 동기화",
+    saved: "동기화 자격 증명을 저장했습니다.",
+    cleared: "삭제했습니다.",
+    urlRequired: "먼저 Worker URL을 입력하십시오.",
+    connected: "{user}(으)로 연결됨",
+    unlimited: "무제한",
+    synced: "동기화가 완료되었습니다.",
+    settingsSummary: "설정: {pushed}개 전송, {pulled}개 수신",
+    projectSummary: "파일: {uploaded}개 업로드, {downloaded}개 다운로드",
+    failed: "동기화 실패: {error}",
+  },
   cloudBackup: {
     title: "R2 / S3 백업",
     desktopOnly: "클라우드 백업은 데스크톱 앱에서 사용할 수 있습니다.",
@@ -2035,6 +2091,14 @@ export const ko: TranslationDictionary = {
       shellPath: "셸 경로",
       shellPathDesc: "셸 프로그램의 전체 경로입니다.",
       shellPathPlaceholder: "예: /bin/zsh 또는 pwsh.exe",
+    },
+    syncTabs: {
+      cloud: "Cloudflare 동기화",
+      cloudTag: "추천",
+      git: "Git 동기화",
+      snapshot: "S3 / R2 스냅샷",
+      snapshotDesc:
+        "원시 S3 또는 R2 버킷으로 단방향 스냅샷을 아카이브하는 고급 기능입니다. 다중 기기 설정·메모리·프로젝트 동기화는 Cloudflare 동기화를 사용하세요.",
     },
     gitSection: {
       title: "Git",

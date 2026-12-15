@@ -2,6 +2,7 @@ pub mod academic_agent;
 pub mod agent_credentials;
 pub mod agent_review;
 pub mod cloud_backup;
+pub mod cloud_sync;
 pub mod embedding;
 pub mod export_pdf;
 mod agent_runtime;

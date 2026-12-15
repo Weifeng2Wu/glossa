@@ -67,6 +67,7 @@ pub fn run() {
         .manage(Mutex::new(WatcherState::default()))
         .manage(Mutex::new(ProjectState::default()))
         .manage(commands::cloud_backup::CloudBackupState::default())
+        .manage(commands::cloud_sync::CloudSyncState::default())
         .invoke_handler(tauri::generate_handler![
             commands::agent_review::agent_review_prepare,
             commands::export_pdf::export_pdf,
@@ -77,6 +78,7 @@ pub fn run() {
             commands::fonts::list_system_fonts,
             commands::storage::app_storage_request,
             commands::cloud_backup::cloud_backup_request,
+            commands::cloud_sync::cloud_sync_request,
             commands::projects::projects_list,
             commands::projects::projects_create,
             commands::layout_parser::layout_parser_request,

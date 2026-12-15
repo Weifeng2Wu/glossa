@@ -1934,7 +1934,7 @@ export const zh: TranslationDictionary = {
       terminal: "终端",
       terminalDesc: "字体、行高和 Shell",
       sync: "同步与备份",
-      syncDesc: "Git、GitHub 和 R2/S3 备份",
+      syncDesc: "云同步、Git、GitHub 和 R2/S3 快照",
       shortcuts: "快捷键",
       shortcutsDesc: "查看和修改快捷键",
       updates: "软件更新",

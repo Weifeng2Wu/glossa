@@ -37,6 +37,7 @@ fn runtime_files() -> Vec<(&'static str, &'static str)> {
         ("bridge.mjs", BRIDGE),
         ("image-generation.mjs", IMAGE_GENERATION),
         ("web-search.mjs", include_str!("../../../../../packages/academic-agent/src/web-search.mjs")),
+        ("paper-discovery.mjs", include_str!("../../../../../packages/academic-agent/src/paper-discovery.mjs")),
         ("format-review.mjs", include_str!("../../../../../packages/academic-agent/src/format-review.mjs")),
         ("review-prompt.json", include_str!("../../../../../packages/academic-agent/src/review-prompt.json")),
         ("attachments.mjs", ATTACHMENTS),

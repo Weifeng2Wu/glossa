@@ -149,7 +149,9 @@ export function useLatexCompiler({ settings, projectPath }: UseLatexCompilerOpti
           invoke<string>("read_file", {
             path: pathSync.join(projectPath, relativePath),
           });
-        const run = (compiler: string) => {
+        // Automatic compilation builds a complete document: the backend runs BibTeX or Biber and
+        // reruns the engine until citations and references resolve. A chosen engine runs once.
+        const run = (compiler: string, fullBuild = false) => {
           if (isCancelled()) throw new Error("Compilation cancelled.");
           const info = currentStatus?.[compiler as keyof LaTeXCompilersStatus];
           return invoke<CompilationResult>("latex_compile", {
@@ -158,6 +160,7 @@ export function useLatexCompiler({ settings, projectPath }: UseLatexCompilerOpti
             mainFile,
             args: compiler === "latexmk" ? ["-pdf"] : [],
             customPath: info?.path ?? null,
+            fullBuild,
           });
         };
         const result =
@@ -166,7 +169,7 @@ export function useLatexCompiler({ settings, projectPath }: UseLatexCompilerOpti
                 status: currentStatus,
                 mainFile,
                 readSource,
-                run,
+                run: (engine) => run(engine, true),
                 readLog: () => readSource(pathSync.basename(mainFile).replace(/\.tex$/i, ".log")),
                 report: (line) =>
                   setCompileLogs((previous) => [

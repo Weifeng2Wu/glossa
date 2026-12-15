@@ -2012,7 +2012,7 @@ export const en = {
       terminal: "Terminal",
       terminalDesc: "Font, line height and shell",
       sync: "Sync and backup",
-      syncDesc: "Git, GitHub and R2/S3 backup",
+      syncDesc: "Cloud Sync, Git, GitHub and R2/S3 snapshots",
       shortcuts: "Keyboard shortcuts",
       shortcutsDesc: "View and change shortcuts",
       updates: "Software updates",

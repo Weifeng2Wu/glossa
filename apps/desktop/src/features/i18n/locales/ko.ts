@@ -2006,7 +2006,7 @@ export const ko: TranslationDictionary = {
       terminal: "터미널",
       terminalDesc: "글꼴, 줄 높이, 셸",
       sync: "동기화 및 백업",
-      syncDesc: "Git, GitHub, R2/S3 백업",
+      syncDesc: "클라우드 동기화, Git, GitHub, R2/S3 스냅샷",
       shortcuts: "키보드 단축키",
       shortcutsDesc: "단축키 보기 및 변경",
       updates: "소프트웨어 업데이트",

@@ -12,6 +12,10 @@ use tokio::sync::Mutex;
 
 const MAX_AUTO_INSTALL_ROUNDS: usize = 8;
 const MAX_MIKTEX_RETRIES: usize = 2;
+/// Engine passes a full build may add after the first one: two after a bibliography run, plus
+/// reruns the log asks for (labels, outlines), as latexmk would.
+const MAX_FULL_BUILD_RERUNS: usize = 4;
+const FULL_BUILD_ENGINES: [&str; 3] = ["pdflatex", "xelatex", "lualatex"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LaTeXDistribution {
@@ -504,6 +508,142 @@ async fn read_file_from_offset(path: &Path, offset: u64) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BibliographyTool {
+    Bibtex,
+    Biber,
+}
+
+impl BibliographyTool {
+    fn program(self) -> &'static str {
+        match self {
+            Self::Bibtex => "bibtex",
+            Self::Biber => "biber",
+        }
+    }
+}
+
+/// Which bibliography program a finished pass asks for. Classic BibTeX (and biblatex with
+/// `backend=bibtex`) leaves `\bibdata` in the `.aux`; biblatex with Biber writes a `.bcf`.
+/// `fresh_bcf` must only be true for a `.bcf` written by this pass, so a stale one left by an
+/// earlier biblatex build does not start Biber.
+fn bibliography_tool(aux: Option<&str>, fresh_bcf: bool) -> Option<BibliographyTool> {
+    if aux.is_some_and(|aux| aux.contains("\\bibdata{")) {
+        Some(BibliographyTool::Bibtex)
+    } else if fresh_bcf {
+        Some(BibliographyTool::Biber)
+    } else {
+        None
+    }
+}
+
+/// True when a LaTeX log says another pass would change the output.
+fn log_requests_rerun(log: &str) -> bool {
+    [
+        "Rerun to get",
+        "Label(s) may have changed",
+        "Please (re)run Biber",
+        "Please rerun LaTeX",
+    ]
+    .iter()
+    .any(|marker| log.contains(marker))
+}
+
+/// After a successful first pass, runs BibTeX or Biber when the document has a bibliography and
+/// reruns the engine until citations and cross-references settle. Returns the exit code of the
+/// last engine pass.
+#[allow(clippy::too_many_arguments)]
+async fn finish_full_build(
+    app: &AppHandle,
+    state: &LaTeXCompilationState,
+    directory: &str,
+    compiler: &str,
+    compiler_path: &str,
+    cmd_args: &[String],
+    inputs: &str,
+    output_stem: &str,
+    is_miktex: bool,
+    first_pass_started: std::time::SystemTime,
+) -> Result<Option<i32>, String> {
+    // Not `with_extension`: a main file such as `paper.v2.tex` has dots in its stem.
+    let output = |extension: &str| Path::new(directory).join(format!("{output_stem}.{extension}"));
+    let aux = tokio::fs::read_to_string(output("aux")).await.ok();
+    // Allow for file systems that store modification times in whole seconds.
+    let since = first_pass_started - std::time::Duration::from_secs(2);
+    let fresh_bcf = tokio::fs::metadata(output("bcf"))
+        .await
+        .and_then(|metadata| metadata.modified())
+        .is_ok_and(|modified| modified >= since);
+    let tool = bibliography_tool(aux.as_deref(), fresh_bcf);
+
+    if let Some(tool) = tool {
+        let name = tool.program();
+        let program = Path::new(compiler_path)
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .and_then(|dir| find_tex_program(name, &[dir.to_path_buf()]))
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_else(|| resolve_compiler_path(name, None));
+        let mut args = Vec::new();
+        if is_miktex && tool == BibliographyTool::Bibtex {
+            args.push("--enable-installer".to_string());
+        }
+        args.push(output_stem.to_string());
+        emit_compile_line(
+            app,
+            format!("[Glossa] Running {name} for the bibliography..."),
+            false,
+            false,
+        );
+        match run_compile_pass(app, state, directory, &program, &args, inputs).await {
+            Ok((Some(0), _)) => {}
+            Ok(_) => emit_compile_line(
+                app,
+                format!("[Glossa] {name} reported problems; see the output above."),
+                false,
+                true,
+            ),
+            Err(err) if err == "Process was terminated" => return Err(err),
+            Err(err) => emit_compile_line(
+                app,
+                format!("[Glossa] Could not run {name}: {err}"),
+                false,
+                true,
+            ),
+        }
+    }
+
+    let log_path = output("log");
+    let mut required: usize = if tool.is_some() { 2 } else { 0 };
+    let mut exit_code = Some(0);
+    for rerun in 1..=MAX_FULL_BUILD_RERUNS {
+        if required == 0 {
+            let log = tokio::fs::read_to_string(&log_path)
+                .await
+                .unwrap_or_default();
+            if !log_requests_rerun(&log) {
+                return Ok(exit_code);
+            }
+        }
+        required = required.saturating_sub(1);
+        emit_compile_line(
+            app,
+            format!(
+                "[Glossa] Rerunning {compiler} to resolve citations and references ({rerun})..."
+            ),
+            false,
+            false,
+        );
+        let (code, _) =
+            run_compile_pass(app, state, directory, compiler_path, cmd_args, inputs).await?;
+        exit_code = code;
+        if code != Some(0) {
+            return Ok(code);
+        }
+    }
+    Ok(exit_code)
+}
+
 fn emit_compile_line(app: &AppHandle, line: impl Into<String>, is_error: bool, is_warning: bool) {
     let _ = app.emit(
         "latex-compile-output",
@@ -738,6 +878,7 @@ async fn install_package_with_tlmgr_cancellable(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn latex_compile(
     app: AppHandle,
     state: State<'_, LaTeXCompilationState>,
@@ -746,7 +887,11 @@ pub async fn latex_compile(
     main_file: String,
     args: Vec<String>,
     custom_path: Option<String>,
+    full_build: Option<bool>,
 ) -> Result<CompilationResult, String> {
+    // Automatic compilation asks for a complete document: bibliography and reruns after the
+    // first engine pass. latexmk does this itself; an explicitly chosen engine runs once.
+    let full_build = full_build.unwrap_or(false) && FULL_BUILD_ENGINES.contains(&compiler.as_str());
     // Stop any existing compilation
     {
         let mut process_guard = state.current_process.lock().await;
@@ -794,17 +939,37 @@ pub async fn latex_compile(
             None => 0,
         };
 
+        let pass_started = std::time::SystemTime::now();
         let (exit_code, output) =
             run_compile_pass(&app, &state, &directory, &compiler_path, &cmd_args, &inputs).await?;
         last_exit_code = exit_code;
 
         let pdf_exists = tokio::fs::try_exists(&pdf_path).await.unwrap_or(false);
         if exit_code == Some(0) && pdf_exists {
+            let exit_code = if full_build {
+                finish_full_build(
+                    &app,
+                    &state,
+                    &directory,
+                    &compiler,
+                    &compiler_path,
+                    &cmd_args,
+                    &inputs,
+                    pdf_name,
+                    is_miktex,
+                    pass_started,
+                )
+                .await?
+            } else {
+                exit_code
+            };
+            let success = exit_code == Some(0);
             return Ok(CompilationResult {
-                success: true,
+                success,
                 exit_code,
                 pdf_path: Some(pdf_path),
-                error: None,
+                error: (!success)
+                    .then(|| format!("Compilation failed with exit code {:?}", exit_code)),
             });
         }
 
@@ -1795,6 +1960,57 @@ pub async fn latex_detect_main_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bibliography_tool_follows_aux_and_bcf() {
+        let bibtex_aux =
+            "\\relax\n\\citation{vaswani2017attention}\n\\bibstyle{plainnat}\n\\bibdata{refs}\n";
+        assert_eq!(
+            bibliography_tool(Some(bibtex_aux), false),
+            Some(BibliographyTool::Bibtex)
+        );
+        // biblatex with backend=bibtex writes both; BibTeX is what it asks for.
+        assert_eq!(
+            bibliography_tool(Some(bibtex_aux), true),
+            Some(BibliographyTool::Bibtex)
+        );
+        assert_eq!(
+            bibliography_tool(Some("\\relax\n\\abx@aux@cite{0}{key}\n"), true),
+            Some(BibliographyTool::Biber)
+        );
+        // A stale .bcf from an earlier build, or no bibliography at all.
+        assert_eq!(
+            bibliography_tool(Some("\\relax\n\\newlabel{x}{{1}{1}}\n"), false),
+            None
+        );
+        assert_eq!(bibliography_tool(None, false), None);
+    }
+
+    #[test]
+    fn rerun_requests_are_read_from_the_log() {
+        assert!(log_requests_rerun(
+            "LaTeX Warning: Label(s) may have changed. Rerun to get cross-references right."
+        ));
+        assert!(log_requests_rerun(
+            "Package rerunfilecheck Warning: File `main.out' has changed.\n(rerunfilecheck) Rerun to get outlines right"
+        ));
+        assert!(log_requests_rerun(
+            "Package biblatex Warning: Please (re)run Biber on the file:"
+        ));
+        assert!(log_requests_rerun(
+            "Package biblatex Warning: Please rerun LaTeX."
+        ));
+        assert!(!log_requests_rerun(
+            "Output written on main.pdf (3 pages, 210000 bytes).\nLaTeX Warning: There were undefined references."
+        ));
+    }
+
+    #[test]
+    fn full_build_applies_to_engines_only() {
+        assert!(FULL_BUILD_ENGINES.contains(&"pdflatex"));
+        assert!(FULL_BUILD_ENGINES.contains(&"lualatex"));
+        assert!(!FULL_BUILD_ENGINES.contains(&"latexmk"));
+    }
 
     #[cfg(unix)]
     async fn mock_synctex_install(script: &str) -> (Result<(), String>, String) {

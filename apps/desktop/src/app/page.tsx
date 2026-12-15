@@ -24,11 +24,18 @@ import {
   AcademicAgentPanel,
   AgentChatActionsProvider,
   AgentReviewPanel,
+  applyCompactWidthCollapse,
+  applyToggleAgent,
+  applyToggleAgentExpand,
+  applyToggleFocusMode,
   ExternalAgentPanel,
+  isAgentWorkspaceExpanded,
+  readStoredAgentExpanded,
   useAcademicAgent,
   useAgentReview,
   useAgentSelection,
   useExternalAgent,
+  writeStoredAgentExpanded,
 } from "@/features/agent";
 import { AcpConnectionDialog } from "@/features/agent/components/acp-connection-dialog";
 import { useCloudBackup } from "@/features/backup";
@@ -145,6 +152,7 @@ import { fileLanguage, fileType } from "@/lib/file-types";
 import { INSTANT_TRANSITION, PANEL_SPRING } from "@/lib/layout";
 import { type MarkdownLinkKind, markdownHeadingLine } from "@/lib/markdown-links";
 import { pathSync } from "@/lib/path";
+import { appStorage } from "@/lib/storage/app-storage";
 import { useTauriDaemon } from "@/lib/tauri";
 import { type ResizablePanel, usePanelResize } from "@/lib/use-panel-resize";
 import type { EditorSelection, PdfExcerpt, SelectionAttachment } from "@/types/editor-selection";
@@ -224,6 +232,12 @@ export default function EditorPage() {
   const [showSidebar, setShowSidebar] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<SidebarView>("files");
   const [showAgent, setShowAgent] = useState(false);
+  const [agentExpanded, setAgentExpanded] = useState(false);
+  const isAgentExpanded = isAgentWorkspaceExpanded({ showAgent, agentExpanded });
+  const showAgentRef = useRef(showAgent);
+  showAgentRef.current = showAgent;
+  const agentExpandedRef = useRef(agentExpanded);
+  agentExpandedRef.current = agentExpanded;
   const [showTerminal, setShowTerminal] = useState(false);
   const [showGraph, setShowGraph] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
@@ -243,8 +257,20 @@ export default function EditorPage() {
   }, []);
 
   useEffect(() => {
+    if (!showAgent) setAgentExpanded(false);
+  }, [showAgent]);
+
+  useEffect(() => {
     const collapse = throttle(() => {
-      if (window.innerWidth < COMPACT_WIDTH) setShowAgent(false);
+      const next = applyCompactWidthCollapse(
+        {
+          showAgent: showAgentRef.current,
+          agentExpanded: agentExpandedRef.current,
+          focusMode: false,
+        },
+        window.innerWidth < COMPACT_WIDTH,
+      );
+      if (!next.showAgent && showAgentRef.current) setShowAgent(false);
     }, 100);
     collapse();
     window.addEventListener("resize", collapse);
@@ -382,6 +408,10 @@ export default function EditorPage() {
 
   const openFile = useCallback(
     (target: string, pane: PaneId | "beside" = "primary") => {
+      if (agentExpandedRef.current) {
+        setAgentExpanded(false);
+        writeStoredAgentExpanded(appStorage, false);
+      }
       const path = resolvePath(target);
       // A proposed new file is not on disk until the proposal is accepted.
       const proposed = agentReview.changes.some((change) => change.path === path);
@@ -812,7 +842,9 @@ export default function EditorPage() {
         await daemon.setProject(path);
         latexSettings.setMainFile(null);
         setShowSidebar(true);
-        setShowAgent(window.innerWidth >= COMPACT_WIDTH);
+        const storedExpanded = !settings.focusMode && readStoredAgentExpanded(appStorage);
+        setShowAgent(storedExpanded || window.innerWidth >= COMPACT_WIDTH);
+        setAgentExpanded(storedExpanded);
         await recentProjects.addProject(path);
       } catch (error) {
         toast(`${t("workspace.openProjectFailed")}: ${String(error)}`, "error");
@@ -834,6 +866,7 @@ export default function EditorPage() {
       daemon.setProject,
       latexSettings.setMainFile,
       recentProjects.addProject,
+      settings.focusMode,
       toast,
       t,
     ],
@@ -864,19 +897,67 @@ export default function EditorPage() {
       .setProject(last.path)
       .then(() => {
         setShowSidebar(true);
-        setShowAgent(window.innerWidth >= COMPACT_WIDTH);
+        const storedExpanded = !settings.focusMode && readStoredAgentExpanded(appStorage);
+        setShowAgent(storedExpanded || window.innerWidth >= COMPACT_WIDTH);
+        setAgentExpanded(storedExpanded);
       })
       // The workspace may have been moved or deleted.
       .catch(() => {});
-  }, [daemon.setProject, projectPath, recentProjects.loaded, recentProjects.projects]);
+  }, [
+    daemon.setProject,
+    projectPath,
+    recentProjects.loaded,
+    recentProjects.projects,
+    settings.focusMode,
+  ]);
 
   /** Manuscript actions for shortcuts; set once the document being written is known. */
   const updateEditorSettings = editorSettings.updateSettings;
   const focusModeOn = settings.focusMode;
-  const toggleFocusMode = useCallback(
-    () => updateEditorSettings({ focusMode: !focusModeOn }),
-    [updateEditorSettings, focusModeOn],
-  );
+  const toggleAgent = useCallback(() => {
+    const next = applyToggleAgent({
+      showAgent: showAgentRef.current,
+      agentExpanded: agentExpandedRef.current,
+      focusMode: focusModeOn,
+    });
+    setShowAgent(next.showAgent);
+    setAgentExpanded(next.agentExpanded);
+    if (!next.agentExpanded && agentExpandedRef.current) {
+      writeStoredAgentExpanded(appStorage, false);
+    }
+  }, [focusModeOn]);
+  const toggleAgentExpand = useCallback(() => {
+    const next = applyToggleAgentExpand({
+      showAgent: showAgentRef.current,
+      agentExpanded: agentExpandedRef.current,
+      focusMode: focusModeOn,
+    });
+    setShowAgent(next.showAgent);
+    setAgentExpanded(next.agentExpanded);
+    writeStoredAgentExpanded(appStorage, next.agentExpanded);
+    if (next.focusMode !== focusModeOn) {
+      updateEditorSettings({ focusMode: next.focusMode });
+    }
+  }, [focusModeOn, updateEditorSettings]);
+  const toggleFocusMode = useCallback(() => {
+    const next = applyToggleFocusMode({
+      showAgent: showAgentRef.current,
+      agentExpanded: agentExpandedRef.current,
+      focusMode: focusModeOn,
+    });
+    updateEditorSettings({ focusMode: next.focusMode });
+    if (next.agentExpanded !== agentExpandedRef.current) {
+      setAgentExpanded(next.agentExpanded);
+      writeStoredAgentExpanded(appStorage, next.agentExpanded);
+    }
+  }, [updateEditorSettings, focusModeOn]);
+  const openAgentReview = useCallback(() => {
+    setAgentExpanded(false);
+    writeStoredAgentExpanded(appStorage, false);
+    agentReview.setOpen(true);
+    const first = agentReview.changes[0];
+    if (first) void openFile(first.path);
+  }, [agentReview.setOpen, agentReview.changes, openFile]);
   const manuscriptActions = useRef<{ exportDraft?: () => void; check?: () => void }>({});
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -914,20 +995,22 @@ export default function EditorPage() {
                       : pressed("git")
                         ? () => showSidebarTab("git")
                         : pressed("agent")
-                          ? () => setShowAgent((shown) => !shown)
-                          : pressed("quickOpen")
-                            ? () => setPalette("open")
-                            : pressed("commandPalette")
-                              ? () => setPalette("command")
-                              : pressed("cite")
-                                ? () => setPalette("cite")
-                                : pressed("exportManuscript")
-                                  ? manuscriptActions.current.exportDraft
-                                  : pressed("checkManuscript")
-                                    ? manuscriptActions.current.check
-                                    : pressed("focusMode")
-                                      ? toggleFocusMode
-                                      : null;
+                          ? toggleAgent
+                          : pressed("toggleAgentExpand")
+                            ? toggleAgentExpand
+                            : pressed("quickOpen")
+                              ? () => setPalette("open")
+                              : pressed("commandPalette")
+                                ? () => setPalette("command")
+                                : pressed("cite")
+                                  ? () => setPalette("cite")
+                                  : pressed("exportManuscript")
+                                    ? manuscriptActions.current.exportDraft
+                                    : pressed("checkManuscript")
+                                      ? manuscriptActions.current.check
+                                      : pressed("focusMode")
+                                        ? toggleFocusMode
+                                        : null;
       if (!action) return;
       event.preventDefault();
       // Keep the focused editor from also handling the combination.
@@ -946,6 +1029,8 @@ export default function EditorPage() {
     compileProject,
     editor.close,
     showSidebarTab,
+    toggleAgent,
+    toggleAgentExpand,
     toggleFocusMode,
   ]);
 
@@ -1317,7 +1402,8 @@ export default function EditorPage() {
         ]
       : []),
     command("toggleSidebar", () => setShowSidebar((shown) => !shown), "sidebar"),
-    command("toggleAgent", () => setShowAgent((shown) => !shown), "agent"),
+    command("toggleAgent", toggleAgent, "agent"),
+    command("toggleAgentExpand", toggleAgentExpand, "toggleAgentExpand"),
     command("openFolder", () => void openFolder(), "openProject"),
     command("openSettings", () => setSettingsTab("general"), "settings"),
   ];
@@ -1505,7 +1591,7 @@ export default function EditorPage() {
             agent={{
               active: showAgent,
               keys: keys("agent"),
-              onToggle: () => setShowAgent((shown) => !shown),
+              onToggle: toggleAgent,
             }}
             settings={{
               active: Boolean(settingsTab),
@@ -1685,18 +1771,12 @@ export default function EditorPage() {
         </AnimatePresence>
 
         {/* The paper: the document sits on its own sheet above the desk. */}
-        <div className="flex w-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+        <div
+          className={`${isAgentExpanded ? "hidden" : "flex"} w-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background shadow-sm`}
+        >
           {reviewPending && (
             <div className="flex items-center justify-end border-b border-border px-3 py-1">
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => {
-                  agentReview.setOpen(true);
-                  const first = agentReview.changes[0];
-                  if (first) void openFile(first.path);
-                }}
-              >
+              <button type="button" className="btn btn-sm" onClick={openAgentReview}>
                 {t("workbench.reviewSuggestions", { count: agentReview.changes.length })}
               </button>
             </div>
@@ -1778,27 +1858,46 @@ export default function EditorPage() {
           {showAgent && (
             <motion.div
               key="agent"
-              initial={{ opacity: prefersReducedMotion ? 1 : 0, width: 0 }}
-              animate={{
-                opacity: 1,
-                width:
-                  resize.resizing === "right"
-                    ? "calc(var(--right-panel-width) + 4px)"
-                    : resize.rightPanelWidth + 4,
+              initial={{
+                opacity: prefersReducedMotion ? 1 : 0,
+                width: isAgentExpanded ? "auto" : 0,
               }}
+              animate={
+                isAgentExpanded
+                  ? { opacity: 1, width: "auto" }
+                  : {
+                      opacity: 1,
+                      width:
+                        resize.resizing === "right"
+                          ? "calc(var(--right-panel-width) + 4px)"
+                          : resize.rightPanelWidth + 4,
+                    }
+              }
               exit={{ opacity: 0, width: 0 }}
               transition={panelTransition}
-              className="flex flex-shrink-0 overflow-hidden"
+              className={
+                isAgentExpanded
+                  ? "flex min-w-0 flex-1 overflow-hidden"
+                  : "flex flex-shrink-0 overflow-hidden"
+              }
             >
-              <ResizeHandle panel="right" resize={resize} />
+              {!isAgentExpanded && <ResizeHandle panel="right" resize={resize} />}
               <aside
-                style={{
-                  width:
-                    resize.resizing === "right"
-                      ? "var(--right-panel-width)"
-                      : resize.rightPanelWidth,
-                }}
-                className="flex flex-shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-background shadow-sm"
+                style={
+                  isAgentExpanded
+                    ? undefined
+                    : {
+                        width:
+                          resize.resizing === "right"
+                            ? "var(--right-panel-width)"
+                            : resize.rightPanelWidth,
+                      }
+                }
+                className={
+                  isAgentExpanded
+                    ? "flex w-full min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background shadow-sm"
+                    : "flex flex-shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-background shadow-sm"
+                }
               >
                 <AgentChatActionsProvider
                   value={{
@@ -1807,6 +1906,10 @@ export default function EditorPage() {
                     libraryBusy: Boolean(library.busy),
                     onAddPapers: (papers) => library.addOnlineBatch(papers),
                     onOpenMemory: () => setSettingsTab("memory"),
+                    expanded: isAgentExpanded,
+                    onToggleExpand: toggleAgentExpand,
+                    reviewCount: isAgentExpanded && reviewPending ? agentReview.changes.length : 0,
+                    onOpenReview: openAgentReview,
                   }}
                 >
                   {agentSelection.ready && agentSelection.selected !== "builtin" ? (

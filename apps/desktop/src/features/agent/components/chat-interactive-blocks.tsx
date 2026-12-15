@@ -31,6 +31,10 @@ export type AgentChatActions = {
     papers: readonly { metadata: PaperMetadata; pdfUrl?: string }[],
   ) => Promise<boolean>;
   onOpenMemory?: () => void;
+  expanded?: boolean;
+  onToggleExpand?: () => void;
+  reviewCount?: number;
+  onOpenReview?: () => void;
 };
 
 const AgentChatActionsContext = createContext<AgentChatActions | null>(null);

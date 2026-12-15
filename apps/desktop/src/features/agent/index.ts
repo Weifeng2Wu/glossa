@@ -22,6 +22,17 @@ export const ExternalAgentPanel = dynamic(
   { ssr: false },
 );
 export { DEFAULT_ACADEMIC_CONFIG } from "./lib/academic-config";
+export {
+  AGENT_EXPANDED_STORAGE_KEY,
+  applyCompactWidthCollapse,
+  applyOpenFileInLayout,
+  applyToggleAgent,
+  applyToggleAgentExpand,
+  applyToggleFocusMode,
+  isAgentWorkspaceExpanded,
+  readStoredAgentExpanded,
+  writeStoredAgentExpanded,
+} from "./lib/agent-workspace-layout";
 export { type AcademicAgentController, useAcademicAgent } from "./lib/use-academic-agent";
 export { type AgentSelectionController, useAgentSelection } from "./lib/use-agent-selection";
 export type { ExternalAgentController } from "./lib/use-external-agent";

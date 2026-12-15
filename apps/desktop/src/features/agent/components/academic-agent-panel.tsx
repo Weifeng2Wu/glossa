@@ -10,6 +10,7 @@ import { archiveKey } from "../lib/conversation-archive";
 import type { AcademicAgentController } from "../lib/use-academic-agent";
 import { useChatScroll } from "../lib/use-chat-scroll";
 import { ChatComposer } from "./chat-composer";
+import { useAgentChatActions } from "./chat-interactive-blocks";
 import { ChatEmptyState, ChatMessage } from "./chat-presentation";
 import { ConversationActions } from "./conversation-actions";
 import { ConversationHistory } from "./conversation-history";
@@ -34,6 +35,7 @@ export function AcademicAgentPanel({
   onRevealSelection?: (selection: SelectionAttachment) => void;
 }) {
   const { t } = useI18n();
+  const expanded = Boolean(useAgentChatActions()?.expanded);
   const [showHistory, setShowHistory] = useState(false);
   const latestSelection = selections?.at(-1)?.id;
   useEffect(() => {
@@ -104,7 +106,7 @@ export function AcademicAgentPanel({
         {needsSetup ? (
           <div
             data-agent-setup
-            className="motion-rise rounded-lg border border-border bg-surface p-3"
+            className={`motion-rise rounded-lg border border-border bg-surface p-3 ${expanded ? "mx-auto w-full max-w-4xl" : ""}`}
           >
             <h3 className="text-[13px] font-medium text-foreground">{t("agent.setup.title")}</h3>
             <p className="mt-1 text-xs leading-5 text-muted">{t("agent.setup.description")}</p>
@@ -121,7 +123,7 @@ export function AcademicAgentPanel({
         ) : (
           <div
             ref={scroll.content}
-            className={showExamples ? "flex flex-1 flex-col gap-4" : "flow-root space-y-4"}
+            className={`${showExamples ? "flex flex-1 flex-col gap-4" : "flow-root space-y-4"} ${expanded ? "mx-auto w-full max-w-4xl" : ""}`}
           >
             {!directory && (
               <p className="text-[13px] text-muted-foreground">{t("agent.openProject")}</p>
@@ -243,7 +245,9 @@ export function AcademicAgentPanel({
         )}
       </div>
       {session && (
-        <p className="shrink-0 break-words px-3 pb-2 text-xs text-muted-foreground">
+        <p
+          className={`shrink-0 break-words px-3 pb-2 text-xs text-muted-foreground ${expanded ? "mx-auto w-full max-w-4xl" : ""}`}
+        >
           {t("agent.toolsLabel")}{" "}
           <span className="font-mono">{session.tools.join(", ") || t("common.none")}</span>
         </p>

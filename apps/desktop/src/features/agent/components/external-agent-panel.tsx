@@ -22,6 +22,7 @@ import { useChatScroll } from "../lib/use-chat-scroll";
 import type { ExternalAgentController } from "../lib/use-external-agent";
 import { AgentLogo } from "./agent-logo";
 import { ChatComposer } from "./chat-composer";
+import { useAgentChatActions } from "./chat-interactive-blocks";
 import { ChatEmptyState, ChatMessage } from "./chat-presentation";
 import { ConversationActions } from "./conversation-actions";
 import { ConversationHistory } from "./conversation-history";
@@ -52,6 +53,7 @@ export function ExternalAgentPanel({
   onRevealSelection?: (selection: SelectionAttachment) => void;
 }) {
   const { t } = useI18n();
+  const expanded = Boolean(useAgentChatActions()?.expanded);
   const panel = useRef<HTMLElement>(null);
   const showExamples =
     agent.messages.length === 0 && !agent.working && !agent.authentication && Boolean(directory);
@@ -141,7 +143,7 @@ export function ExternalAgentPanel({
       >
         <div
           ref={scroll.content}
-          className={showExamples ? "flex flex-1 flex-col gap-4" : "flow-root space-y-4"}
+          className={`${showExamples ? "flex flex-1 flex-col gap-4" : "flow-root space-y-4"} ${expanded ? "mx-auto w-full max-w-4xl" : ""}`}
         >
           {!agent.connected && agent.working && !agent.authentication && (
             <p role="status" className="text-xs text-muted-foreground">

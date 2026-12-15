@@ -12,6 +12,7 @@ export const SHORTCUTS = [
   { id: "library", category: "view", scope: "app", default: "Mod+Shift+L" },
   { id: "git", category: "view", scope: "app", default: "Mod+Shift+G" },
   { id: "agent", category: "view", scope: "app", default: "Mod+Shift+A" },
+  { id: "toggleAgentExpand", category: "view", scope: "app", default: "Mod+Alt+A" },
   { id: "cite", category: "writing", scope: "app", default: "Mod+Shift+J" },
   { id: "compile", category: "writing", scope: "app", default: "Mod+Shift+B" },
   { id: "exportManuscript", category: "writing", scope: "app", default: "Mod+Alt+E" },

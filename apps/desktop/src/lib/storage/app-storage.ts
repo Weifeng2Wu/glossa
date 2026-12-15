@@ -11,6 +11,7 @@ const keys = new Set([
   "rightPanelWidth",
   "terminalHeight",
   "glossa-agent-selection-v1",
+  "glossa-agent-expanded-v1",
   "glossa-agent-memory-global-v1",
   "glossa-acp-consent-v1",
   "glossa-acp-model-v1",

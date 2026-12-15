@@ -232,7 +232,11 @@ export function PdfViewer({
   useEffect(() => {
     const toolbar = toolbarRef.current;
     if (!toolbar) return;
-    const measure = () => setToolbarHeight(toolbar.getBoundingClientRect().height || 48);
+    const measure = () => {
+      const rect = toolbar.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return;
+      setToolbarHeight(rect.height || 48);
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
@@ -350,6 +354,7 @@ export function PdfViewer({
     const container = containerRef.current;
     if (!container || !fitWidth) return;
     const fitPage = () => {
+      if (container.clientWidth === 0) return;
       const next = (container.clientWidth - 32) / pageWidth;
       if (next > 0) setScale(Math.max(0.25, Math.min(next, 4)));
     };

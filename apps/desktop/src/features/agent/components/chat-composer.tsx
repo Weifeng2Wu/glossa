@@ -26,6 +26,7 @@ import {
 } from "../lib/chat-input";
 import { paperSuggestions, paperToken } from "../lib/paper-context";
 import { localizeSkill } from "../lib/skill-presentation";
+import { useAgentChatActions } from "./chat-interactive-blocks";
 
 export function ChatComposer({
   value,
@@ -70,6 +71,7 @@ export function ChatComposer({
 }) {
   const { t } = useI18n();
   const { bindings } = useKeyboardShortcuts();
+  const expanded = Boolean(useAgentChatActions()?.expanded);
   const addLabel = t("agent.composer.addImages");
   const sendKeys = shortcutLabel(bindings.send);
   const [images, setImages] = useState<ChatImage[]>([]);
@@ -247,240 +249,244 @@ export function ChatComposer({
   }
   return (
     <footer className="border-t border-border p-3">
-      <div className="relative rounded-xl border border-border bg-surface focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/10">
-        {selections.length > 0 && (
-          <section
-            className="max-h-48 space-y-1.5 overflow-y-auto px-3 pt-3"
-            aria-label={t("agent.composer.selections")}
-          >
-            {selections.map((selection) => {
-              const name = selection.path.split(/[\\/]/).at(-1) || selection.path;
-              const pdf = isPdfExcerpt(selection);
-              const SourceIcon = pdf ? FilePdfIcon : FileTextIcon;
-              let lines: string;
-              if (isPdfExcerpt(selection)) {
-                lines = t("agent.composer.selectionPage", { page: selection.page });
-              } else {
-                const endLine =
-                  selection.endColumn === 1 && selection.endLineNumber > selection.startLineNumber
-                    ? selection.endLineNumber - 1
-                    : selection.endLineNumber;
-                lines =
-                  selection.startLineNumber === endLine
-                    ? t("agent.composer.selectionLine", { line: selection.startLineNumber })
-                    : t("agent.composer.selectionLines", {
-                        start: selection.startLineNumber,
-                        end: endLine,
-                      });
-              }
-              return (
-                <div
-                  key={selection.id}
-                  className="relative rounded-md border border-border bg-background text-xs"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onRevealSelection?.(selection)}
-                    aria-label={t("agent.composer.revealSelection", { name, lines })}
-                    className="flex w-full items-center gap-2 rounded-md py-2 pl-2.5 pr-8 text-left hover:bg-surface"
-                    title={selection.path}
-                  >
-                    <SourceIcon size={14} className="shrink-0 text-muted" aria-hidden="true" />
-                    <span className="min-w-0 truncate font-medium text-foreground">{name}</span>
-                    <span className="shrink-0 text-muted">· {lines}</span>
-                  </button>
-                  <Tooltip
-                    label={t("common.remove")}
-                    className="absolute right-1.5 top-1.5 inline-flex"
+      <div className={expanded ? "mx-auto w-full max-w-4xl" : undefined}>
+        <div className="relative rounded-xl border border-border bg-surface focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/10">
+          {selections.length > 0 && (
+            <section
+              className="max-h-48 space-y-1.5 overflow-y-auto px-3 pt-3"
+              aria-label={t("agent.composer.selections")}
+            >
+              {selections.map((selection) => {
+                const name = selection.path.split(/[\\/]/).at(-1) || selection.path;
+                const pdf = isPdfExcerpt(selection);
+                const SourceIcon = pdf ? FilePdfIcon : FileTextIcon;
+                let lines: string;
+                if (isPdfExcerpt(selection)) {
+                  lines = t("agent.composer.selectionPage", { page: selection.page });
+                } else {
+                  const endLine =
+                    selection.endColumn === 1 && selection.endLineNumber > selection.startLineNumber
+                      ? selection.endLineNumber - 1
+                      : selection.endLineNumber;
+                  lines =
+                    selection.startLineNumber === endLine
+                      ? t("agent.composer.selectionLine", { line: selection.startLineNumber })
+                      : t("agent.composer.selectionLines", {
+                          start: selection.startLineNumber,
+                          end: endLine,
+                        });
+                }
+                return (
+                  <div
+                    key={selection.id}
+                    className="relative rounded-md border border-border bg-background text-xs"
                   >
                     <button
                       type="button"
+                      onClick={() => onRevealSelection?.(selection)}
+                      aria-label={t("agent.composer.revealSelection", { name, lines })}
+                      className="flex w-full items-center gap-2 rounded-md py-2 pl-2.5 pr-8 text-left hover:bg-surface"
+                      title={selection.path}
+                    >
+                      <SourceIcon size={14} className="shrink-0 text-muted" aria-hidden="true" />
+                      <span className="min-w-0 truncate font-medium text-foreground">{name}</span>
+                      <span className="shrink-0 text-muted">· {lines}</span>
+                    </button>
+                    <Tooltip
+                      label={t("common.remove")}
+                      className="absolute right-1.5 top-1.5 inline-flex"
+                    >
+                      <button
+                        type="button"
+                        disabled={working}
+                        aria-label={t("agent.composer.removeSelection", { name: selection.path })}
+                        onClick={() => onRemoveSelection?.(selection.id)}
+                        className="rounded p-1 text-muted transition-colors hover:text-foreground"
+                      >
+                        <XIcon size={12} aria-hidden="true" />
+                      </button>
+                    </Tooltip>
+                  </div>
+                );
+              })}
+            </section>
+          )}
+          {options.length > 0 && (
+            <div
+              id={listId}
+              ref={mentionList}
+              role="listbox"
+              aria-label={t("agent.composer.mentions")}
+              className="motion-pop absolute bottom-full mb-2 max-h-60 w-full overflow-auto rounded-lg border border-border bg-background p-1 shadow-lg"
+            >
+              {options.map((item, index) => (
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={index === active}
+                  key={item.key}
+                  onClick={() => choose(index)}
+                  className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs ${index === active ? "bg-accent/10 text-accent" : "hover:bg-surface"}`}
+                >
+                  <span className="shrink-0 text-muted">{item.type}</span>
+                  <span className="min-w-0 truncate">{item.name}</span>
+                  {item.detail && (
+                    <span className="max-w-[40%] shrink-0 truncate text-muted">{item.detail}</span>
+                  )}
+                  {item.citationKey && (
+                    <span className="ml-auto max-w-[30%] shrink-0 truncate text-muted">
+                      {item.citationKey}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+          {images.length > 0 && (
+            <div className="flex flex-wrap gap-2 px-3 pt-3">
+              {images.map((image, index) => (
+                <div key={image.id ?? image.name} className="relative">
+                  <Image
+                    src={`data:${image.mimeType};base64,${image.data}`}
+                    alt={image.name}
+                    width={56}
+                    height={56}
+                    unoptimized
+                    className="size-14 rounded-md object-cover"
+                  />
+                  <Tooltip
+                    label={t("common.remove")}
+                    className="absolute -right-1 -top-1 inline-flex"
+                  >
+                    <button
+                      type="button"
+                      aria-label={t("agent.composer.removeImage", { name: image.name })}
                       disabled={working}
-                      aria-label={t("agent.composer.removeSelection", { name: selection.path })}
-                      onClick={() => onRemoveSelection?.(selection.id)}
-                      className="rounded p-1 text-muted transition-colors hover:text-foreground"
+                      onClick={() =>
+                        setImages((current) => current.filter((_, position) => position !== index))
+                      }
+                      className="rounded-full border border-border bg-background p-0.5"
                     >
                       <XIcon size={12} aria-hidden="true" />
                     </button>
                   </Tooltip>
                 </div>
-              );
-            })}
-          </section>
-        )}
-        {options.length > 0 && (
-          <div
-            id={listId}
-            ref={mentionList}
-            role="listbox"
-            aria-label={t("agent.composer.mentions")}
-            className="motion-pop absolute bottom-full mb-2 max-h-60 w-full overflow-auto rounded-lg border border-border bg-background p-1 shadow-lg"
-          >
-            {options.map((item, index) => (
-              <button
-                type="button"
-                role="option"
-                aria-selected={index === active}
-                key={item.key}
-                onClick={() => choose(index)}
-                className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs ${index === active ? "bg-accent/10 text-accent" : "hover:bg-surface"}`}
-              >
-                <span className="shrink-0 text-muted">{item.type}</span>
-                <span className="min-w-0 truncate">{item.name}</span>
-                {item.detail && (
-                  <span className="max-w-[40%] shrink-0 truncate text-muted">{item.detail}</span>
-                )}
-                {item.citationKey && (
-                  <span className="ml-auto max-w-[30%] shrink-0 truncate text-muted">
-                    {item.citationKey}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        )}
-        {images.length > 0 && (
-          <div className="flex flex-wrap gap-2 px-3 pt-3">
-            {images.map((image, index) => (
-              <div key={image.id ?? image.name} className="relative">
-                <Image
-                  src={`data:${image.mimeType};base64,${image.data}`}
-                  alt={image.name}
-                  width={56}
-                  height={56}
-                  unoptimized
-                  className="size-14 rounded-md object-cover"
-                />
-                <Tooltip
-                  label={t("common.remove")}
-                  className="absolute -right-1 -top-1 inline-flex"
-                >
-                  <button
-                    type="button"
-                    aria-label={t("agent.composer.removeImage", { name: image.name })}
-                    disabled={working}
-                    onClick={() =>
-                      setImages((current) => current.filter((_, position) => position !== index))
-                    }
-                    className="rounded-full border border-border bg-background p-0.5"
-                  >
-                    <XIcon size={12} aria-hidden="true" />
-                  </button>
-                </Tooltip>
-              </div>
-            ))}
-          </div>
-        )}
-        <textarea
-          ref={textarea}
-          aria-label={placeholder}
-          aria-controls={options.length ? listId : undefined}
-          value={value}
-          placeholder={`${placeholder}\n${t("agent.composer.mentionHint")}`}
-          maxLength={100000}
-          onChange={(event) => {
-            typed.current = event.target.value;
-            onChange(event.target.value);
-            setCaret(event.target.selectionStart);
-            setActive(0);
-            setDismissed(false);
-          }}
-          onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
-          onPaste={(event) => {
-            const pasted = Array.from(event.clipboardData.files).filter((file) =>
-              file.type.startsWith("image/"),
-            );
-            if (pasted.length) {
-              event.preventDefault();
-              void attach(pasted);
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (
-              options.length &&
-              ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(event.key)
-            ) {
-              event.preventDefault();
-              if (event.key === "Escape") setDismissed(true);
-              else if (event.key === "ArrowDown") setActive((active + 1) % options.length);
-              else if (event.key === "ArrowUp")
-                setActive((active - 1 + options.length) % options.length);
-              else choose(active);
-            } else if (matchesShortcut(event.nativeEvent, bindings.send)) {
-              event.preventDefault();
-              void submit();
-            }
-          }}
-          className="block h-24 w-full resize-none overflow-y-auto rounded-t-xl bg-transparent px-3 pt-3 pb-1 text-sm leading-relaxed text-foreground outline-none"
-        />
-        <div className="relative mx-2 my-2 flex items-center justify-between">
-          <input
-            ref={upload}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            multiple
-            className="hidden"
-            aria-label={addLabel}
+              ))}
+            </div>
+          )}
+          <textarea
+            ref={textarea}
+            aria-label={placeholder}
+            aria-controls={options.length ? listId : undefined}
+            value={value}
+            placeholder={`${placeholder}\n${t("agent.composer.mentionHint")}`}
+            maxLength={100000}
             onChange={(event) => {
-              void attach(Array.from(event.target.files ?? []));
-              event.target.value = "";
+              typed.current = event.target.value;
+              onChange(event.target.value);
+              setCaret(event.target.selectionStart);
+              setActive(0);
+              setDismissed(false);
             }}
+            onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+            onPaste={(event) => {
+              const pasted = Array.from(event.clipboardData.files).filter((file) =>
+                file.type.startsWith("image/"),
+              );
+              if (pasted.length) {
+                event.preventDefault();
+                void attach(pasted);
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (
+                options.length &&
+                ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(event.key)
+              ) {
+                event.preventDefault();
+                if (event.key === "Escape") setDismissed(true);
+                else if (event.key === "ArrowDown") setActive((active + 1) % options.length);
+                else if (event.key === "ArrowUp")
+                  setActive((active - 1 + options.length) % options.length);
+                else choose(active);
+              } else if (matchesShortcut(event.nativeEvent, bindings.send)) {
+                event.preventDefault();
+                void submit();
+              }
+            }}
+            className="block h-24 w-full resize-none overflow-y-auto rounded-t-xl bg-transparent px-3 pt-3 pb-1 text-sm leading-relaxed text-foreground outline-none"
           />
-          <div className="flex min-w-0 items-center gap-2">
-            <Tooltip label={addLabel} side="top">
-              <button
-                type="button"
-                className="toolbar-icon-button bg-surface text-muted hover:text-foreground"
-                aria-label={addLabel}
-                disabled={working || reading || images.length >= MAX_CHAT_IMAGES}
-                onClick={() => upload.current?.click()}
+          <div className="relative mx-2 my-2 flex items-center justify-between">
+            <input
+              ref={upload}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              multiple
+              className="hidden"
+              aria-label={addLabel}
+              onChange={(event) => {
+                void attach(Array.from(event.target.files ?? []));
+                event.target.value = "";
+              }}
+            />
+            <div className="flex min-w-0 items-center gap-2">
+              <Tooltip label={addLabel} side="top">
+                <button
+                  type="button"
+                  className="toolbar-icon-button bg-surface text-muted hover:text-foreground"
+                  aria-label={addLabel}
+                  disabled={working || reading || images.length >= MAX_CHAT_IMAGES}
+                  onClick={() => upload.current?.click()}
+                >
+                  <PlusIcon size={18} aria-hidden="true" />
+                </button>
+              </Tooltip>
+              {accessory}
+            </div>
+            <div className="flex items-center gap-2">
+              {!working && sendKeys && (
+                <span aria-hidden="true" className="text-[11px] text-muted-foreground">
+                  {sendKeys}
+                </span>
+              )}
+              <Tooltip
+                label={t(working ? "agent.composer.stop" : "agent.composer.send")}
+                keys={working ? undefined : sendKeys}
+                side="top"
               >
-                <PlusIcon size={18} aria-hidden="true" />
-              </button>
-            </Tooltip>
-            {accessory}
-          </div>
-          <div className="flex items-center gap-2">
-            {!working && sendKeys && (
-              <span aria-hidden="true" className="text-[11px] text-muted-foreground">
-                {sendKeys}
-              </span>
-            )}
-            <Tooltip
-              label={t(working ? "agent.composer.stop" : "agent.composer.send")}
-              keys={working ? undefined : sendKeys}
-              side="top"
-            >
-              <button
-                type="button"
-                aria-label={t(working ? "agent.composer.stop" : "agent.composer.send")}
-                disabled={
-                  working
-                    ? !canStop
-                    : disabled || reading || (!value.trim() && !images.length && !selections.length)
-                }
-                onClick={() => {
-                  if (working) void onStop();
-                  else void submit();
-                }}
-                className="flex size-8 items-center justify-center rounded-lg bg-accent text-accent-foreground transition-colors hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-35"
-              >
-                {working ? (
-                  <StopIcon size={16} weight="fill" aria-hidden="true" />
-                ) : (
-                  <ArrowUpIcon size={18} weight="bold" aria-hidden="true" />
-                )}
-              </button>
-            </Tooltip>
+                <button
+                  type="button"
+                  aria-label={t(working ? "agent.composer.stop" : "agent.composer.send")}
+                  disabled={
+                    working
+                      ? !canStop
+                      : disabled ||
+                        reading ||
+                        (!value.trim() && !images.length && !selections.length)
+                  }
+                  onClick={() => {
+                    if (working) void onStop();
+                    else void submit();
+                  }}
+                  className="flex size-8 items-center justify-center rounded-lg bg-accent text-accent-foreground transition-colors hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  {working ? (
+                    <StopIcon size={16} weight="fill" aria-hidden="true" />
+                  ) : (
+                    <ArrowUpIcon size={18} weight="bold" aria-hidden="true" />
+                  )}
+                </button>
+              </Tooltip>
+            </div>
           </div>
         </div>
+        {error && (
+          <p role="alert" className="mt-2 text-xs text-error">
+            {error}
+          </p>
+        )}
       </div>
-      {error && (
-        <p role="alert" className="mt-2 text-xs text-error">
-          {error}
-        </p>
-      )}
     </footer>
   );
 }

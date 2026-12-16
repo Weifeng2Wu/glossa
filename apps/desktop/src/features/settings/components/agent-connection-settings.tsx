@@ -6,6 +6,7 @@ import {
   type AcademicAgentController,
   AcademicAgentSettings,
   type AgentSelectionController,
+  AgentSelectionSettings,
   ExternalAgentSettings,
   SubagentsSettings,
 } from "@/features/agent";
@@ -72,7 +73,12 @@ export function AgentConnectionSettings({
           <SubagentsSettings agent={agent} />
         </>
       )}
-      {mode === "external" && <ExternalAgentSettings selection={selection} />}
+      {mode === "external" && (
+        <>
+          <AgentSelectionSettings selection={selection} externalOnly />
+          <ExternalAgentSettings selection={selection} />
+        </>
+      )}
       <AcademicAgentSettings agent={agent} external />
     </div>
   );

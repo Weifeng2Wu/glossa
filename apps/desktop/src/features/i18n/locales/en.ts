@@ -1851,6 +1851,9 @@ export const en = {
     external: {
       heading: "External Agents",
       defaultAgent: "Default Agent",
+      selectAgent: "Choose an installed external agent",
+      use: "Use",
+      active: "Active",
       builtinOption: "Glossa Agent (built in)",
       refresh: "Check again",
       checking: "Checking…",

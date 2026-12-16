@@ -48,12 +48,20 @@ export function AgentSelectionSettings({
   const selected = installedAgents.some((agent) => agent.id === selection.selected)
     ? selection.selected
     : "builtin";
+  const selectValue = externalOnly && selected === "builtin" ? "" : selected;
 
   useEffect(() => {
-    if (selection.ready && statuses !== null && selected !== selection.selected) {
+    if (!externalOnly && selection.ready && statuses !== null && selected !== selection.selected) {
       selection.setSelected("builtin");
     }
-  }, [selection.ready, selection.selected, selection.setSelected, selected, statuses]);
+  }, [
+    externalOnly,
+    selection.ready,
+    selection.selected,
+    selection.setSelected,
+    selected,
+    statuses,
+  ]);
 
   return (
     <section className="settings-card space-y-3">
@@ -61,14 +69,14 @@ export function AgentSelectionSettings({
         {t("agent.external.defaultAgent")}
       </label>
       <Select
-        value={selected}
+        value={selectValue}
         onValueChange={(value) => {
           if (isAgentSelection(value)) selection.setSelected(value);
         }}
-        disabled={!selection.ready}
+        disabled={!selection.ready || (externalOnly && installedAgents.length === 0)}
       >
         <SelectTrigger id={id} className="settings-control w-full">
-          <SelectValue />
+          <SelectValue placeholder={t("agent.external.selectAgent")} />
         </SelectTrigger>
         <SelectContent>
           {!externalOnly && (
@@ -255,6 +263,20 @@ export function ExternalAgentSettings({ selection }: { selection: AgentSelection
                     <CheckIcon size={16} weight="bold" aria-hidden="true" />
                     {t("agent.external.installed")}
                   </span>
+                  {selection.selected === entry.id ? (
+                    <span className="inline-flex min-h-8 items-center rounded-md border border-accent/40 bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent">
+                      {t("agent.external.active")}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm min-h-8"
+                      disabled={!selection.ready || installing !== null}
+                      onClick={() => selection.setSelected(entry.id)}
+                    >
+                      {t("agent.external.use")}
+                    </button>
+                  )}
                   {removableAcp ? (
                     <button
                       type="button"

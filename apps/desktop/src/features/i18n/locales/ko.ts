@@ -1845,6 +1845,9 @@ export const ko: TranslationDictionary = {
     external: {
       heading: "외부 Agent",
       defaultAgent: "기본 Agent",
+      selectAgent: "설치된 외부 Agent 선택",
+      use: "사용",
+      active: "사용 중",
       builtinOption: "Glossa Agent(기본 제공)",
       refresh: "다시 확인",
       checking: "확인 중…",

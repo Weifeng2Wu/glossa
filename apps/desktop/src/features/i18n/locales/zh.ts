@@ -1779,6 +1779,9 @@ export const zh: TranslationDictionary = {
     external: {
       heading: "外部 Agent",
       defaultAgent: "默认 Agent",
+      selectAgent: "选择一个已安装的外部 Agent",
+      use: "使用",
+      active: "当前使用",
       builtinOption: "Glossa Agent（内置）",
       refresh: "重新检测",
       checking: "检测中…",

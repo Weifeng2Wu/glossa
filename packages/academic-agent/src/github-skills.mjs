@@ -32,6 +32,7 @@ async function bundles(directory) {
   const nature = await readJson(path.join(directory, "nature-bundle.json"), null);
   const poster = await readJson(path.join(directory, "poster-bundle.json"), null);
   const literature = await readJson(path.join(directory, "literature-bundle.json"), null);
+  const paperStory = await readJson(path.join(directory, "paper-story-bundle.json"), null);
   return [
     legacy && {
       ...legacy,
@@ -43,6 +44,7 @@ async function bundles(directory) {
     nature,
     poster,
     literature,
+    paperStory,
   ].filter(Boolean);
 }
 
@@ -145,6 +147,8 @@ function validateSnapshot(snapshot) {
     2 * 1024 * 1024
   )
     throw new Error("Skill snapshot exceeds the total size limit.");
+  // Only app-shipped snapshots may carry Python scripts; run_python still asks before running them.
+  const builtIn = snapshot.local === true && snapshot.source === "Glossa built-in";
   for (const [relative, content] of entries) {
     if (
       relative.length > 256 ||
@@ -154,7 +158,7 @@ function validateSnapshot(snapshot) {
       ) ||
       relative.includes("\\") ||
       relative.split("/").some((part) => !part || part === ".." || part === ".") ||
-      !TEXT_EXTENSION.test(relative) ||
+      !(TEXT_EXTENSION.test(relative) || (builtIn && /\.py$/i.test(relative))) ||
       typeof content !== "string" ||
       content.includes("\0") ||
       Buffer.byteLength(content) > MAX_RESOURCE_BYTES

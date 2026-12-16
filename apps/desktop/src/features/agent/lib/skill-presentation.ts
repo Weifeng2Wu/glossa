@@ -12,8 +12,11 @@ export function localizeSkill<T extends SkillMetadata>(skill: T, t: I18nContextV
       name: t("skillCatalog.natureSuiteName"),
       description: t("skillCatalog.natureSuiteDescription"),
     };
-  // The literature skill keeps its bundled description until locale entries exist for it.
-  if (skill.id === "literature-review" && skill.source === "Glossa built-in")
+  // These built-in skills keep their bundled descriptions until locale entries exist for them.
+  if (
+    (skill.id === "literature-review" || skill.id === "paper-story") &&
+    skill.source === "Glossa built-in"
+  )
     return { ...skill, source: t("skillCatalog.builtIn") };
   if (skill.id !== "academic-poster" || skill.source !== "Glossa built-in") return skill;
   return {

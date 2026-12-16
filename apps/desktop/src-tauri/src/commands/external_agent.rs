@@ -1338,6 +1338,10 @@ pub async fn agent_shared_skills(
             "skills/literature-bundle.json",
             include_str!("../../../../../packages/academic-agent/skills/literature-bundle.json"),
         ),
+        (
+            "skills/paper-story-bundle.json",
+            include_str!("../../../../../packages/academic-agent/skills/paper-story-bundle.json"),
+        ),
     ] {
         tokio::fs::write(directory.join(name), content)
             .await

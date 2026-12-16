@@ -53,6 +53,7 @@ fn runtime_files() -> Vec<(&'static str, &'static str)> {
         ("skills/nature-bundle.json", include_str!("../../../../../packages/academic-agent/skills/nature-bundle.json")),
         ("skills/poster-bundle.json", include_str!("../../../../../packages/academic-agent/skills/poster-bundle.json")),
         ("skills/literature-bundle.json", include_str!("../../../../../packages/academic-agent/skills/literature-bundle.json")),
+        ("skills/paper-story-bundle.json", include_str!("../../../../../packages/academic-agent/skills/paper-story-bundle.json")),
         ("history.mjs", HISTORY),
         ("policy.mjs", POLICY),
         ("poster-document.mjs", include_str!("../../../../../packages/academic-agent/src/poster-document.mjs")),

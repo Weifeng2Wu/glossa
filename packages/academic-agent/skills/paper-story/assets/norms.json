@@ -1,0 +1,371 @@
+{
+ "_source": "2,444 oral/spotlight/highlight papers, 2026 (AAAI, ACL, CVPR, ICLR, ICML); q = 25th/50th/75th percentile, p = % of papers",
+ "venues": {
+  "all": {
+   "n": 2444,
+   "q": {
+    "intro_words": [
+     530,
+     625,
+     735
+    ],
+    "intro_paras": [
+     5,
+     7,
+     8
+    ],
+    "intro_items": [
+     0,
+     3,
+     3
+    ],
+    "abs_words": [
+     154,
+     176,
+     199
+    ],
+    "abs_sents": [
+     7,
+     8,
+     9
+    ],
+    "fig1_cap_words": [
+     25,
+     42,
+     63
+    ],
+    "title_words": [
+     8,
+     10,
+     11
+    ],
+    "n_sections": [
+     5,
+     6,
+     7
+    ],
+    "intro_cites": [
+     7,
+     10,
+     14
+    ]
+   },
+   "p": {
+    "fig1_in_intro": 75.4,
+    "fig1_before_text": 19.5,
+    "fig1_full_width": 37.5,
+    "intro_contrib_list": 64.1,
+    "intro_roadmap": 1.8,
+    "has_limitations": 26.4,
+    "abs_numbers": 22.6,
+    "abs_code_link": 35.5,
+    "title_colon": 64.4
+   }
+  },
+  "aaai": {
+   "n": 778,
+   "q": {
+    "intro_words": [
+     549,
+     643,
+     766
+    ],
+    "intro_paras": [
+     5,
+     7,
+     8
+    ],
+    "intro_items": [
+     0,
+     3,
+     3
+    ],
+    "abs_words": [
+     160,
+     182,
+     205
+    ],
+    "abs_sents": [
+     7,
+     8,
+     9
+    ],
+    "fig1_cap_words": [
+     20,
+     36,
+     54
+    ],
+    "title_words": [
+     8,
+     10,
+     12
+    ],
+    "n_sections": [
+     5,
+     6,
+     6
+    ],
+    "intro_cites": [
+     7,
+     11,
+     15
+    ]
+   },
+   "p": {
+    "fig1_in_intro": 70.3,
+    "fig1_before_text": 9.0,
+    "fig1_full_width": 29.6,
+    "intro_contrib_list": 67.6,
+    "intro_roadmap": 2.3,
+    "has_limitations": 8.5,
+    "abs_numbers": 21.9,
+    "abs_code_link": 17.9,
+    "title_colon": 62.1
+   }
+  },
+  "acl": {
+   "n": 453,
+   "q": {
+    "intro_words": [
+     483,
+     566,
+     655
+    ],
+    "intro_paras": [
+     5,
+     6,
+     8
+    ],
+    "intro_items": [
+     0,
+     3,
+     3
+    ],
+    "abs_words": [
+     146,
+     165,
+     186
+    ],
+    "abs_sents": [
+     6,
+     7,
+     8
+    ],
+    "fig1_cap_words": [
+     21,
+     36,
+     55
+    ],
+    "title_words": [
+     8,
+     10,
+     12
+    ],
+    "n_sections": [
+     7,
+     7,
+     8
+    ],
+    "intro_cites": [
+     7,
+     9,
+     13
+    ]
+   },
+   "p": {
+    "fig1_in_intro": 79.0,
+    "fig1_before_text": 11.5,
+    "fig1_full_width": 30.4,
+    "intro_contrib_list": 58.7,
+    "intro_roadmap": 0.7,
+    "has_limitations": 89.8,
+    "abs_numbers": 30.7,
+    "abs_code_link": 50.6,
+    "title_colon": 69.1
+   }
+  },
+  "cvpr": {
+   "n": 557,
+   "q": {
+    "intro_words": [
+     555,
+     630,
+     722
+    ],
+    "intro_paras": [
+     5,
+     6,
+     8
+    ],
+    "intro_items": [
+     0,
+     3,
+     3
+    ],
+    "abs_words": [
+     159,
+     180,
+     204
+    ],
+    "abs_sents": [
+     7,
+     8,
+     9
+    ],
+    "fig1_cap_words": [
+     34,
+     50,
+     69
+    ],
+    "title_words": [
+     8,
+     9,
+     11
+    ],
+    "n_sections": [
+     5,
+     5,
+     6
+    ],
+    "intro_cites": [
+     7,
+     11,
+     14
+    ]
+   },
+   "p": {
+    "fig1_in_intro": 89.6,
+    "fig1_before_text": 42.7,
+    "fig1_full_width": 53.1,
+    "intro_contrib_list": 73.2,
+    "intro_roadmap": 0.4,
+    "has_limitations": 10.8,
+    "abs_numbers": 19.2,
+    "abs_code_link": 44.7,
+    "title_colon": 75.8
+   }
+  },
+  "iclr": {
+   "n": 201,
+   "q": {
+    "intro_words": [
+     549,
+     666,
+     798
+    ],
+    "intro_paras": [
+     5,
+     6,
+     8
+    ],
+    "intro_items": [
+     0,
+     3,
+     3
+    ],
+    "abs_words": [
+     163,
+     189,
+     220
+    ],
+    "abs_sents": [
+     7,
+     8,
+     10
+    ],
+    "fig1_cap_words": [
+     22,
+     49,
+     67
+    ],
+    "title_words": [
+     7,
+     9,
+     11
+    ],
+    "n_sections": [
+     5,
+     6,
+     7
+    ],
+    "intro_cites": [
+     8,
+     11,
+     15
+    ]
+   },
+   "p": {
+    "fig1_in_intro": 73.1,
+    "fig1_before_text": 20.9,
+    "fig1_full_width": 21.1,
+    "intro_contrib_list": 52.2,
+    "intro_roadmap": 1.5,
+    "has_limitations": 14.9,
+    "abs_numbers": 27.4,
+    "abs_code_link": 43.3,
+    "title_colon": 57.2
+   }
+  },
+  "icml": {
+   "n": 455,
+   "q": {
+    "intro_words": [
+     533,
+     639,
+     779
+    ],
+    "intro_paras": [
+     5,
+     7,
+     9
+    ],
+    "intro_items": [
+     0,
+     3,
+     4
+    ],
+    "abs_words": [
+     149,
+     167,
+     187
+    ],
+    "abs_sents": [
+     6,
+     7,
+     8
+    ],
+    "fig1_cap_words": [
+     28,
+     49,
+     76
+    ],
+    "title_words": [
+     7,
+     9,
+     11
+    ],
+    "n_sections": [
+     6,
+     6,
+     7
+    ],
+    "intro_cites": [
+     7,
+     10,
+     15
+    ]
+   },
+   "p": {
+    "fig1_in_intro": 64.2,
+    "fig1_before_text": 16.5,
+    "fig1_full_width": 42.5,
+    "intro_contrib_list": 57.4,
+    "intro_roadmap": 3.7,
+    "has_limitations": 18.2,
+    "abs_numbers": 17.8,
+    "abs_code_link": 35.8,
+    "title_colon": 53.2
+   }
+  }
+ }
+}

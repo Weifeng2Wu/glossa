@@ -11,6 +11,7 @@ generic accepted ones. Do not try to guess who or what wrote a text. Never claim
 4. Layer C: what to add
 5. Claim calibration and overclaiming
 6. Before/after patterns
+7. Rhythm and density
 
 ## 1. What the data says (996 close-read papers, prose scored 0–2 per feature)
 
@@ -62,7 +63,9 @@ use it to find things quickly. Do not flatten it while cutting A:
 - terms defined at first use (50% define a key term explicitly in the abstract or intro);
 - consistent names for the method, components and phenomena across the text, figures and tables;
 - **descriptive names, not repository codes.** Run names, model ids and hypothesis numbers from the code
-  (R0, D1, M3, H4b, Probe A) make the reader decode every sentence. See `repo-mining.md` §5.
+  (run_07, exp3, cfg_b, H2b, Split A) make the reader decode every sentence. In 2,401 accepted papers, over 90% of
+  intros contain no such code and 1.5% contain three or more; the usual exception is RQ1–RQ3 for research
+  questions. See `repo-mining.md` §5.
 
 ## 4. Layer C: add substance
 
@@ -72,7 +75,10 @@ These are what specific papers have and generic ones lack (method papers, specif
 - **novelty relative to the closest work** (97% vs 88%);
 - **an explicit insight** (79% vs 70%);
 - **stated limits or scope** (19% vs 6%);
-- **a named phenomenon or concept** (12% vs 6%).
+- **a named phenomenon or concept** (12% vs 6%);
+- **pointers to the evidence inside the intro** ("(Fig. 2)", "Section 5", "Table 3"): in papers whose claims
+  were judged traceable, a median 8% of intro sentences carry one, against 3% in the others. This was the
+  text feature most strongly associated with that judgment.
 
 ## 5. Claim calibration and overclaiming
 
@@ -85,10 +91,17 @@ hedges (14%) and acknowledged limits (13%) are used more at ICML. Rules:
 - **"State-of-the-art", "best", "outperforms"**: always attach the benchmark, metric and baselines. Say
   "on N of M benchmarks" when it is not all of them.
 - **Generalization claims** ("works across domains"): name the domains tested; say "in our experiments".
+- **Scope travels with the claim.** If an analysis covers one model, one dataset, one language or a subset, the
+  sentence that states the finding says so, also in the abstract. Shortening a sentence or meeting the number
+  budget is never a reason to drop "for GPT-5" or "on English news": a finding about one model that reads as a
+  finding about all models is an overclaim, however well it reads.
 - **Causal claims** from correlational evidence: use "is associated with" or "suggests", or point to the controlled ablation.
 - **"Solves" / "eliminates"**: almost never true; give "reduces X from a to b".
 - **"New paradigm"** (flagged 13 times as an overclaim): rarely earned; describe what changes instead.
 - Hedge where the evidence is partial, not everywhere: one precise hedge is better than many vague ones.
+- **Scope, then say it plainly.** Put the limits in the scope ("for GPT-5", "on depth ≥ 5"), then state the
+  measured result without softening verbs. Rigor that turns the main finding into "may partly reflect" costs the
+  story and adds no accuracy; keep the hedge for the inference that goes beyond the measurement.
 - Every number must exist in the evidence ledger, with the same rounding and setting.
 
 **Calibrated is not the same as self-weakening.** A calibrated claim says exactly what the evidence supports
@@ -96,7 +109,7 @@ and stops. A self-weakening paper adds disclaimers to the results ("we cannot ex
 descriptive", "we do not claim …") wherever a doubt occurred to the authors. LLM reviewers read literally,
 so they list each of these as a weakness. Rules:
 - In results, state the finding at the strength the evidence has. Do not undermine it in the next sentence.
-- Put threats to validity once, in Limitations, phrased as scope ("checks placed elsewhere may transfer more").
+- Put threats to validity once, in Limitations, phrased as scope ("the effect may be smaller on longer documents").
 - Leave out analyses that cannot support a conclusion (see `review.md`, triage) instead of printing and disclaiming them.
 - Some things must never be dropped to look stronger: pre-registered outcomes, including failed or reversed
   predictions; main results that contradict the story; deviations from a stated protocol. Leaving these out is
@@ -115,3 +128,45 @@ so they list each of these as a weakness. Rules:
 
 The "after" versions keep the structure (problem → cause; claim → evidence) and swap decoration for
 specifics. The numbers in them are placeholders: real ones must come from the ledger.
+
+## 7. Rhythm and density (2,401 papers, measured by script)
+
+These were measured with `scripts/story_metrics.py`, the same code `prose_check.py` runs on a draft, so the
+comparison is like with like. Venues differ little; ACL abstracts and intros carry slightly more numbers.
+
+| | abstract: median (90% at or below) | intro: median (90% at or below) |
+|---|---|---|
+| sentence length, words | 22.6 (28.2) | 22.4 (26.4) |
+| short sentences (≤ 12 words) | 11% (25%) | 12% (23%) |
+| long sentences (≥ 35 words) | 10% (29%) | 9% (21%) |
+| numbers | 0 (4) | 1 (7) |
+| most numbers in one sentence | 0 (3) | 1 (3) |
+| most numbers in one paragraph | | 0 (4) |
+| sentences with a colon | 0% (22%) | 9% (22%) |
+| sentences ending in ", <verb>-ing …" | 14% (33%) | 13% (26%) |
+| sentences opening with Moreover/Furthermore/Additionally/Notably | 0% (14%) | 3% (8%) |
+| sentences with "we/our" | 43% (70%) | 32% (48%) |
+
+Which of these go with generic prose? Among method papers, the most generic quarter differed from the least
+generic quarter most in **trailing "-ing" clauses** (17% vs 12% of intro sentences; also lower specificity
+across all 996 papers) and in **colons** (12% vs 8%, partly by definition, since a colon tic is one of the
+scored generic features). Specific papers used slightly more passive sentences and more sentences with
+mathematics. Sentence length, short sentences and paragraph length differed little (generic intros averaged
+22.9 words per sentence against 22.2).
+
+How to use this:
+- **Trailing "-ing" clauses** ("…, enabling robust reasoning", "…, making it practical for deployment") usually
+  attach an unsupported significance claim to a factual sentence. Make the consequence its own sentence with
+  its evidence, or cut it. `prose_check.py` lists them.
+- **Short sentences** are for pivots: the gap, the insight, the headline result. Around one sentence in eight
+  is short in accepted intros; a draft where a quarter of the sentences are short reads choppy, and merging
+  pairs into one sentence with a relation (because, so, while) usually fixes it.
+- **Colons** are for lists, definitions and the contribution lead-in. A colon in every third sentence
+  ("The key is simple: …", "This raises a question: …") reads as a stylistic tic.
+- **Numbers**: see `intro.md` §6 for the budget by paper type. The pattern to avoid is a paragraph that packs
+  the whole results table into prose.
+- **Evidence pointers**: give each claim in the intro its pointer (Layer C above).
+
+Treat values above the 90% line as prompts to reread the passage, not as errors: a paper about scaling may
+need its numbers, and a definition-heavy theory paper may need its colons.
+

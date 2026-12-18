@@ -21,6 +21,12 @@ follow the paper's material. (Full-corpus numbers: 2,444 papers; close-read numb
 | Limitations section | 9% | 90% | 11% | 15% | 18% |
 | states limits in abstract/intro | 21% | 26% | 8% | 26% | 39% |
 | generic-prose score (lower = more specific) | 5.3 | 4.3 | 5.0 | 4.0 | 3.3 |
+| numbers in the intro, median (script) | 1 | 2 | 1 | 1 | 0 |
+| explicit insight marker in the intro (script) | 34% | 39% | 39% | 56% | 58% |
+| intro ends on a bulleted list (script) | 58% | 48% | 67% | 37% | 38% |
+| abstract ends on code/data release (script) | 17% | 44% | 43% | 41% | 32% |
+| conclusion section (script) | 93% | 97% | 95% | 89% | 84% |
+| most common storytelling techniques (`intro.md` §8) | challenge map 20%, running example 18% | running example 20%, research questions 16% | challenge map 24%, prior-work walk 19% | research questions 16%, challenge map 13% | challenge map 16%, prior bounds 14% |
 
 How to read the last row: AAAI and CVPR orals tolerate more generic phrasing, while ICML orals are the most
 specific. This is a description, not a target. Aim for the specific end at every venue.
@@ -28,16 +34,24 @@ specific. This is a description, not a target. Aim for the specific end at every
 ## Paper-type adjustments
 
 - **New method**: the default arc. Insight before or with the method. Figure 1 is an old-vs-new comparison,
-  an overview or a headline plot. The results paragraph uses numbers when the gains are clear-cut.
+  an overview or a headline plot. The results paragraph uses numbers when the gains are clear-cut. A numbered
+  challenge-to-component map (20% of method papers) and a root-cause diagnosis (13%) are the typical devices
+  (main or secondary technique).
 - **Analysis / finding**: research question or hypothesis instead of "we propose". Figure 1 shows the
   phenomenon. Findings are numbered and each is scoped; controlled comparisons are promised and delivered
-  (ACL 26%, ICLR 18% promise them in the intro).
+  (ACL 26%, ICLR 18% promise them in the intro). Typical devices (as main or secondary technique): explicit research questions (27% of
+  analysis papers), a hypothesis with an isolating test (23%), scannable bold findings (21%) and calibrated
+  scope (17%). Intro numbers: median 2 (90% ≤ 11).
 - **Benchmark / dataset**: the gap is an evaluation flaw or missing coverage. Name the benchmark; Figure 1
   shows a task example. Quantify the scale and the quality checks, and give the headline finding about current models.
+  A running example (24%, main or secondary technique) and a desiderata list against existing benchmarks (14%) are typical. Intro numbers:
+  median 4 (90% ≤ 13).
 - **Theory**: the problem is stated formally early (ICLR/ICML 17–20%), with explicit assumptions and an
   informal statement of the main theorem in the intro. Figure 1 is optional. Credit to prior bounds is
-  explicit (ICML 37% credit prior work explicitly).
+  explicit (ICML 37% credit prior work explicitly). 57% of theory papers use positioning against prior bounds as
+  their main or secondary device; the intro carries almost no numbers.
 - **System / application**: the stakes are deployment needs and cost; an old-vs-new figure; scope stated honestly.
+  Quantified real-world stakes (21%) and a challenge-to-component map (33%) are typical (main or secondary technique); intro numbers median 4.
 
 ## Venue-specific checks
 

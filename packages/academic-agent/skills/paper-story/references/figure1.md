@@ -40,7 +40,15 @@ Among close-read papers that have one, Figure 1 plays one of these roles:
 | task example | ~9% | ACL 14%; benchmark papers 25% | one instance of the task/benchmark with its answer |
 | qualitative results | ~6% | CVPR 12% | outputs, ours vs. others |
 
-The first four are conventions. The rest are well-established options for the paper types named.
+Over all 996 close-read papers (with or without a Figure 1), method overview (18%), old-vs-new comparison
+(14%) and problem illustration (10%) meet the convention bar; headline result plot (9.9%) sits right at it,
+and the rest are well-established options for the paper types named.
+
+Among method papers, a headline result plot went with claims judged traceable far more often (65% vs 34%) and
+with higher specificity (4.17 vs 3.75 on 1–5), while a method overview went with explicit novelty less often
+(88% vs 95%): an overview shows *what* the method is, not *why it is better*. When the main claim is a
+measurable advantage, consider letting Figure 1 show it. (Associations among accepted papers; a figure is
+itself a pointer, so part of the traceability link is by construction.)
 
 Choose by paper type first, then venue:
 - **New method**: old-vs-new comparison if the difference is visual or structural, a method overview if the
@@ -100,7 +108,8 @@ the image files. Open image files if the user provides them. Check:
 1. Can the message be stated in one sentence? Does the caption state it?
 2. Does the role fit the paper type and venue (§2)?
 3. Is it placed and referenced where the intro makes the matching claim?
-4. Does it share names, numbers and examples with the intro?
+4. Does it share names, numbers and examples with the intro? (A method named in the abstract appears in the
+   Figure 1 caption in 54% of papers that have one.)
 5. For plots: is every number traceable to the evidence ledger? Are the baselines named, and is the axis the claimed one?
 6. Does the caption overclaim ("significantly better") beyond what is shown?
 7. Size: does the venue norm suggest full width, and would it read at print size?

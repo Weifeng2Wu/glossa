@@ -59,16 +59,16 @@ Never fill a gap with a plausible-looking number, and never describe a planned e
 
 ## 5. Translate the repository's vocabulary
 
-Repositories name things for the code: `R0`, `D1`, `V4`, `M3`, `probe_b`, `H4c`. A paper that keeps these names
+Repositories name things for the code: `run_07`, `exp3`, `cfg_b`, `M2`, `abl_c`, `H2b`. A paper that keeps these names
 makes the reader hold a lookup table in their head, and it reads like an internal report. While building the
 ledger, also build a naming table and use the paper names from the first draft:
 
 | repository | paper | rule |
 |---|---|---|
-| condition / run codes | a short name that says what the condition is (`No-Reflection`, `+Check`) | define a LaTeX macro per name so text, tables and figures stay consistent; keep the repo code in a comment |
-| model ids (M1–M5) | the model's real name | abbreviate only inside tables, with the abbreviation in the caption |
-| hypothesis ids (H1–H4c) | the prediction written out | numbering is only worth it when hypotheses are cross-referenced many times |
-| probe / split ids | a descriptive phrase (gold-prefix probe) | |
+| condition / run codes | a short name that says what the condition is (`No-Retrieval`, `+Rerank`) | define a LaTeX macro per name so text, tables and figures stay consistent; keep the repo code in a comment |
+| model ids (M1–M3) | the model's real name | abbreviate only inside tables, with the abbreviation in the caption |
+| hypothesis ids (H1–H3) | the prediction written out | numbering is only worth it when hypotheses are cross-referenced many times |
+| probe / split ids | a descriptive phrase (held-out-domain split) | |
 
 Keep the number of new abbreviations small (two or three at most). Put the mapping from paper names to
 repository codes in the appendix or supplement, so readers can match the released code. `prose_check.py`

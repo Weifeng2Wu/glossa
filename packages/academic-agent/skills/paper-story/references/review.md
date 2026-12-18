@@ -55,6 +55,7 @@ A reviewer's request is a lead, not an instruction. Sort every item before chang
 |---|---|
 | wording, findability, a missing pointer or definition | fix it directly |
 | an overclaim | narrow the sentence to what the ledger supports |
+| a weakness or limitation the reviewer found | add it to the limitations table with a proposed handling; the author decides (SKILL.md, "Limitations are the author's call") |
 | a request for a **new analysis or experiment** | do not put it in the paper on your own. Run it if it is cheap, record the result in the ledger, and ask the author whether it goes in the paper, the appendix or the rebuttal notes |
 
 Before proposing that a new analysis go in the paper, check whether it can support any conclusion at all. Common

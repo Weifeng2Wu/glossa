@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { digest, libraryDatabasePath, MAX_RESOURCE_BYTES, SkillLibrary } from "./library.mjs";
@@ -22,6 +23,48 @@ const NATURE_MODULES = [
   "nature-ref-verifier",
   "nature-shared",
 ];
+// Paper Story ships as a built-in snapshot and follows its upstream repository when online. Text files come
+// from the latest upstream commit; Python scripts and the Glossa appendix always come from the app bundle, so
+// an upstream change can never introduce executable code.
+const PAPER_STORY_ID = "paper-story";
+const PAPER_STORY_EXCLUDED = ["evals/"];
+
+async function paperStoryBundle(directory) {
+  const bundle = (await bundles(directory)).find((entry) => entry.id === PAPER_STORY_ID);
+  return bundle?.local === true &&
+    bundle.source === "Glossa built-in" &&
+    typeof bundle.appendix === "string"
+    ? bundle
+    : null;
+}
+
+// One revision per (upstream commit, app bundle) pair: a new commit or a new Glossa release both reinstall.
+function paperStoryRevision(commit, bundle) {
+  return createHash("sha1")
+    .update(JSON.stringify([commit, bundle.revision]))
+    .digest("hex");
+}
+
+function adaptPaperStory(snapshot, bundle) {
+  const files = Object.create(null);
+  files["SKILL.md"] =
+    `${snapshot.files["SKILL.md"].replaceAll("\r\n", "\n").trimEnd()}\n${bundle.appendix}`;
+  for (const [relative, text] of Object.entries(snapshot.files))
+    if (relative !== "SKILL.md") files[relative] = text;
+  const python = Object.create(null);
+  for (const [relative, text] of Object.entries(bundle.files))
+    if (/\.py$/i.test(relative)) files[relative] = python[relative] = text;
+  return {
+    snapshot: {
+      ...snapshot,
+      files,
+      name: bundle.name,
+      description: bundle.description,
+      revision: paperStoryRevision(snapshot.revision, bundle),
+    },
+    python,
+  };
+}
 
 export function natureSuiteInstructions() {
   return `---\nname: nature-writing-suite\ndescription: Scientific manuscript writing, polishing, proposals, citations, availability statements, statistical reporting, peer review and revision responses.\n---\n\n# Nature Academic Writing Suite\n\nUse the module matching the user's task. Read its declared SKILL.md resource, then only its applicable references. Do not load every module by default.\n\n- Draft or restructure manuscripts: skills/nature-writing/SKILL.md\n- Polish, translate or fix manuscript LaTeX layout: skills/nature-polishing/SKILL.md\n- Research proposals and opening reports: skills/nature-proposal-writer/SKILL.md\n- Nature/CNS-scoped claim citations: skills/nature-citation/SKILL.md\n- Data/code availability statements: skills/nature-data/SKILL.md\n- Statistical reporting: skills/nature-statistics/SKILL.md\n- Reviewer responses and revision letters: skills/nature-response/SKILL.md\n- Mock peer review: skills/nature-reviewer/SKILL.md\n- Reference verification: skills/nature-ref-verifier/SKILL.md\n\nResource paths inside modules are relative to that module's directory. Resolve ../nature-shared references to skills/nature-shared, all within this suite's declared resources. Never execute upstream scripts. Some modules assume external search, browser, reference-manager or document tools; check available capabilities, disclose missing ones, and never invent verification or tool results. Do not request or reuse credentials embedded in examples. Follow Glossa permissions and propose manuscript edits only through its review copy. Nature-style guidance is not official journal policy or an acceptance guarantee. Preserve upstream LICENSE.txt and attribution.\n`;
@@ -133,7 +176,7 @@ async function request(url, fetcher, json = false) {
   return json ? JSON.parse(text) : text;
 }
 
-function validateSnapshot(snapshot) {
+function validateSnapshot(snapshot, trustedPython = null) {
   if (!/^[a-f0-9]{40}$/.test(snapshot.revision) || !snapshot.files?.["SKILL.md"])
     throw new Error("Invalid GitHub skill snapshot.");
   const entries = Object.entries(snapshot.files);
@@ -158,7 +201,10 @@ function validateSnapshot(snapshot) {
       ) ||
       relative.includes("\\") ||
       relative.split("/").some((part) => !part || part === ".." || part === ".") ||
-      !(TEXT_EXTENSION.test(relative) || (builtIn && /\.py$/i.test(relative))) ||
+      !(
+        TEXT_EXTENSION.test(relative) ||
+        (/\.py$/i.test(relative) && (builtIn || trustedPython?.[relative] === content))
+      ) ||
       typeof content !== "string" ||
       content.includes("\0") ||
       Buffer.byteLength(content) > MAX_RESOURCE_BYTES
@@ -168,14 +214,14 @@ function validateSnapshot(snapshot) {
   return snapshot;
 }
 
-async function installSnapshot(directory, rawSnapshot, expectedRevision) {
+async function installSnapshot(directory, rawSnapshot, expectedRevision, trustedPython) {
   return withSkillStoreLock(directory, () =>
-    writeSnapshot(directory, rawSnapshot, expectedRevision),
+    writeSnapshot(directory, rawSnapshot, expectedRevision, trustedPython),
   );
 }
 
-async function writeSnapshot(directory, rawSnapshot, expectedRevision) {
-  const snapshot = validateSnapshot(rawSnapshot);
+async function writeSnapshot(directory, rawSnapshot, expectedRevision, trustedPython) {
+  const snapshot = validateSnapshot(rawSnapshot, trustedPython);
   const id = snapshot.id ?? WRITING_SKILL_ID;
   const library = await SkillLibrary.open(directory);
   if (
@@ -217,7 +263,7 @@ async function writeSnapshot(directory, rawSnapshot, expectedRevision) {
       snapshot.description ??
       "Academic writing, revision, and paper review for ML, CV, and NLP research.",
     source: snapshot.source ?? SOURCE,
-    ...(!snapshot.local
+    ...(!snapshot.local || snapshot.upstream
       ? {
           upstream: snapshot.upstream ?? {
             repository: WRITING_REPOSITORY,
@@ -342,11 +388,13 @@ async function downloadSnapshot(state, fetcher, current) {
   }
   const prefix = subdirectory ? `${subdirectory}/` : "";
   const suite = current?.id === "nature-writing-suite";
+  const excluded = current?.id === PAPER_STORY_ID ? PAPER_STORY_EXCLUDED : [];
   const entries = tree.tree.filter(
     (entry) =>
       entry.type === "blob" &&
       typeof entry.path === "string" &&
       entry.path.startsWith(prefix) &&
+      !excluded.some((folder) => entry.path.slice(prefix.length).startsWith(folder)) &&
       (!suite || NATURE_MODULES.some((name) => entry.path.startsWith(`skills/${name}/`))) &&
       TEXT_EXTENSION.test(entry.path),
   );
@@ -461,14 +509,17 @@ export async function syncGitHubSkills(directory, { fetcher = fetch, now = Date.
     const errors = [];
     for (const current of library.registry.skills.filter((skill) => skill.upstream)) {
       try {
+        const story = current.id === PAPER_STORY_ID ? await paperStoryBundle(directory) : null;
+        if (current.id === PAPER_STORY_ID && !story) continue;
         const remote = await repositoryState(current.upstream, fetchUpdate);
-        if (remote.revision !== current.revision)
-          library = await installSnapshot(
-            directory,
-            await downloadSnapshot(remote, fetchUpdate, current),
-            current.revision,
-          );
-        else if (remote.stars !== current.stars) {
+        const expected = story ? paperStoryRevision(remote.revision, story) : remote.revision;
+        if (expected !== current.revision) {
+          const downloaded = await downloadSnapshot(remote, fetchUpdate, current);
+          if (story) {
+            const { snapshot, python } = adaptPaperStory(downloaded, story);
+            library = await installSnapshot(directory, snapshot, current.revision, python);
+          } else library = await installSnapshot(directory, downloaded, current.revision);
+        } else if (remote.stars !== current.stars) {
           library = await withSkillStoreLock(directory, async () => {
             const latest = await SkillLibrary.open(directory);
             return saveRegistry(

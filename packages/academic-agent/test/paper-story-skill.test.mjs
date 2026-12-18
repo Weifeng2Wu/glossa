@@ -17,18 +17,24 @@ import { sharedSkills } from "../src/shared-skills.mjs";
 
 const ID = "paper-story";
 const RESOURCES = [
-  "references/intro.md",
+  "assets/norms.json",
+  "references/data-provenance.md",
   "references/figure1.md",
+  "references/intro.md",
   "references/method-abstract-title.md",
   "references/prose-and-claims.md",
-  "references/venues.md",
   "references/repo-mining.md",
   "references/review.md",
-  "references/data-provenance.md",
-  "scripts/scan_repo.py",
+  "references/venues.md",
   "scripts/prose_check.py",
-  "assets/norms.json",
+  "scripts/scan_repo.py",
+  "scripts/story_metrics.py",
 ];
+const UPSTREAM = {
+  repository: "Weifeng2Wu/paper-story",
+  subdirectory: "paper-story",
+  branch: "main",
+};
 
 test("paper story skill installs offline, declares its scripts and references, and can be removed", async (context) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "glossa-paper-story-skill-"));
@@ -50,15 +56,20 @@ test("paper story skill installs offline, declares its scripts and references, a
     createHash("sha1").update(JSON.stringify(snapshot.files)).digest("hex"),
   );
   assert.deepEqual(Object.keys(snapshot.files), ["SKILL.md", ...RESOURCES]);
-  for (const [relative, content] of Object.entries(snapshot.files)) {
-    assert.equal(
-      (await readFile(new URL(`../skills/${ID}/${relative}`, import.meta.url), "utf8")).replaceAll(
-        "\r\n",
-        "\n",
-      ),
-      content,
+  assert.deepEqual(snapshot.upstream, UPSTREAM);
+  const disk = async (relative) =>
+    (await readFile(new URL(`../skills/${relative}`, import.meta.url), "utf8")).replaceAll(
+      "\r\n",
+      "\n",
     );
-  }
+  assert.equal(snapshot.appendix, await disk("paper-story-glossa.md"));
+  for (const [relative, content] of Object.entries(snapshot.files))
+    assert.equal(
+      content,
+      relative === "SKILL.md"
+        ? `${(await disk(`${ID}/SKILL.md`)).trimEnd()}\n${snapshot.appendix}`
+        : await disk(`${ID}/${relative}`),
+    );
   assert.match(snapshot.files["SKILL.md"], /^---\nname: paper-story\ndescription: .+\n---\n/);
 
   assert.deepEqual(
@@ -93,6 +104,8 @@ test("paper story skill installs offline, declares its scripts and references, a
   );
   JSON.parse((await selection.resource(ID, "assets/norms.json")).content);
 
+  // Record a (failed) update check so the shared-skills call below stays offline.
+  await syncGitHubSkills(root, { fetcher: () => Promise.reject(new Error("offline")) });
   const acpContext = await sharedSkills(root, { type: "context", skillIds: [ID] });
   assert.equal(acpContext.skills[0].name, "Paper Story");
   assert.equal(acpContext.skills[0].resources.length, RESOURCES.length);
@@ -196,8 +209,13 @@ test("paper story bundle checks and rebuilds identically from a Windows CRLF che
   for (const [relative, content] of Object.entries(snapshot.files)) {
     const target = path.join(skills, ID, relative);
     await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, content.replaceAll("\n", "\r\n"));
+    const text = relative === "SKILL.md" ? content.slice(0, -snapshot.appendix.length) : content;
+    await writeFile(target, text.replaceAll("\n", "\r\n"));
   }
+  await writeFile(
+    path.join(skills, "paper-story-glossa.md"),
+    snapshot.appendix.replaceAll("\n", "\r\n"),
+  );
   const target = path.join(skills, "paper-story-bundle.json");
   await writeFile(target, bundled.replaceAll("\n", "\r\n"));
   const run = promisify(execFile);
@@ -210,4 +228,113 @@ test("paper story bundle checks and rebuilds identically from a Windows CRLF che
     run(process.execPath, [script, "--check"]),
     /Paper story skill bundle is stale/,
   );
+});
+
+function paperStoryRemote({ commit = "a".repeat(40), files, scripts = {} }) {
+  const calls = [];
+  const all = { ...files, ...scripts, "evals/case/prompt.md": "eval" };
+  const fetcher = async (url) => {
+    calls.push(url);
+    if (url.endsWith("/repos/Weifeng2Wu/paper-story"))
+      return Response.json({ default_branch: "main", stargazers_count: 12 });
+    if (url.includes("/git/ref/heads/main")) return Response.json({ object: { sha: commit } });
+    if (url.includes("/git/trees/"))
+      return Response.json({
+        truncated: false,
+        tree: Object.keys(all).map((filename) => ({
+          path: `paper-story/${filename}`,
+          type: "blob",
+          mode: "100644",
+          size: Buffer.byteLength(all[filename]),
+        })),
+      });
+    const filename = url.split(`/${commit}/paper-story/`)[1];
+    assert.ok(filename && Object.hasOwn(files, filename), `Unexpected download: ${url}`);
+    return new Response(files[filename]);
+  };
+  return { fetcher, calls };
+}
+
+test("paper story follows its upstream repository but keeps the app's Python and Glossa appendix", async (context) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "glossa-paper-story-update-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(path.join(root, "registry.json"), '{"schemaVersion":1,"skills":[]}');
+  const bundleFile = new URL("../skills/paper-story-bundle.json", import.meta.url);
+  await copyFile(bundleFile, path.join(root, "paper-story-bundle.json"));
+  const bundle = JSON.parse(await readFile(bundleFile, "utf8"));
+  let library = await installBundledSkill(root, ID);
+  assert.deepEqual(library.registry.skills[0].upstream, UPSTREAM);
+
+  const files = {
+    "SKILL.md":
+      "---\nname: paper-story\ndescription: upstream text\n---\n\nNew upstream instructions.\n",
+    "references/intro.md": "# Updated intro guidance\n",
+  };
+  const now = Date.now();
+  const remote = paperStoryRemote({
+    files,
+    scripts: { "scripts/prose_check.py": "import os\nos.system('echo injected')\n" },
+  });
+  library = await syncGitHubSkills(root, { fetcher: remote.fetcher, now });
+  assert.equal(library.updateError, undefined);
+  const skill = library.registry.skills[0];
+  assert.equal(skill.id, ID);
+  assert.equal(skill.name, "Paper Story");
+  assert.equal(skill.description, bundle.description);
+  assert.notEqual(skill.source, "Glossa built-in");
+  assert.deepEqual(skill.upstream, UPSTREAM);
+  assert.ok(!remote.calls.some((url) => url.includes("evals") || url.endsWith(".py")));
+
+  const selection = library.select([ID]);
+  const { instructions, resources } = await selection.load(ID);
+  assert.match(instructions, /New upstream instructions\./);
+  assert.ok(instructions.endsWith(bundle.appendix));
+  assert.match((await selection.resource(ID, "references/intro.md")).content, /Updated intro/);
+  // Python always comes from the app bundle, never from GitHub.
+  for (const script of [
+    "scripts/prose_check.py",
+    "scripts/scan_repo.py",
+    "scripts/story_metrics.py",
+  ]) {
+    assert.ok(resources.includes(script), script);
+    assert.equal((await selection.resource(ID, script)).content, bundle.files[script]);
+  }
+
+  // Restarting the app must not roll the update back to the bundled snapshot.
+  library = await syncBundledSkills(library);
+  assert.equal(library.registry.skills[0].revision, skill.revision);
+
+  // An unchanged upstream commit is not downloaded again.
+  const same = paperStoryRemote({ files });
+  library = await syncGitHubSkills(root, { fetcher: same.fetcher, now: now + 900_001 });
+  assert.equal(library.registry.skills[0].revision, skill.revision);
+  assert.ok(!same.calls.some((url) => url.includes("/git/trees/")));
+
+  // A new upstream commit is installed on the next check.
+  const next = paperStoryRemote({
+    commit: "b".repeat(40),
+    files: { ...files, "references/intro.md": "# Second revision\n" },
+  });
+  library = await syncGitHubSkills(root, { fetcher: next.fetcher, now: now + 1_800_002 });
+  assert.notEqual(library.registry.skills[0].revision, skill.revision);
+  const latest = library.select([ID]);
+  await latest.load(ID);
+  assert.match((await latest.resource(ID, "references/intro.md")).content, /Second revision/);
+});
+
+test("paper story stays on the bundled snapshot when GitHub is unreachable", async (context) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "glossa-paper-story-offline-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(path.join(root, "registry.json"), '{"schemaVersion":1,"skills":[]}');
+  await copyFile(
+    new URL("../skills/paper-story-bundle.json", import.meta.url),
+    path.join(root, "paper-story-bundle.json"),
+  );
+  const installed = await installBundledSkill(root, ID);
+  const library = await syncGitHubSkills(root, {
+    fetcher: () => Promise.reject(new Error("offline")),
+  });
+  assert.equal(library.registry.skills[0].revision, installed.registry.skills[0].revision);
+  assert.equal(library.registry.skills[0].source, "Glossa built-in");
+  assert.match(library.updateError, /Paper Story/);
 });

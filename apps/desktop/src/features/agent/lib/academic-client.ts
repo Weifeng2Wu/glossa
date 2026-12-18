@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { LocalizedError } from "@/features/i18n";
 import type { ModelCapabilities } from "../../../../../../packages/academic-agent/src/model-capabilities.mjs";
 import type { ExternalAgentId } from "./external-agent-catalog";
+import type { SwarmSettings } from "./swarm/settings";
 
 export type { ModelCapabilities } from "../../../../../../packages/academic-agent/src/model-capabilities.mjs";
 export type ModelDiscoveryResult = {
@@ -82,6 +83,7 @@ export type AcademicConfig = {
   skillIds: string[];
   permissionMode: "restricted" | "ask" | "auto";
   subagents?: SubagentsConfig;
+  swarm?: SwarmSettings;
 };
 export type ApiKeyConfig = Pick<AcademicConfig, "protocol" | "provider" | "baseUrl"> & {
   model?: string;
@@ -106,6 +108,7 @@ export type AcademicEvent =
   | ({ type: "permission_request" } & EditPermission)
   | { type: "permission_resolved"; id: string }
   | { type: "subagent_request"; id: string; tasks: SubagentTaskRequest[] }
+  | { type: "swarm_request"; id: string; action: string; params: Record<string, unknown> }
   | { type: "tool_start" | "tool_end"; tool: string; callId: string; isError?: boolean }
   | { type: "image_generated"; path: string; relativePath: string; mimeType: string }
   | { type: "status"; status: string }
@@ -183,7 +186,11 @@ export class AcademicClient {
     this.onEvent(event);
   }
 
-  request<Result>(type: string, payload: Record<string, unknown> = {}): Promise<Result> {
+  request<Result>(
+    type: string,
+    payload: Record<string, unknown> = {},
+    timeoutMs?: number,
+  ): Promise<Result> {
     const runtimeId = this.runtimeId;
     if (!runtimeId || this.disposed)
       return Promise.reject(new LocalizedError("agent.errors.notConnected"));
@@ -196,13 +203,14 @@ export class AcademicClient {
           reject(timedOut);
           this.receive({ type: "fatal", error: timedOut.message, key: timedOut.key });
         },
-        type === "prompt"
-          ? 600_000
-          : type === "format_skill_generate"
-            ? 185_000
-            : type === "git_commit"
-              ? 95_000
-              : 60_000,
+        timeoutMs ??
+          (type === "prompt"
+            ? 600_000
+            : type === "format_skill_generate"
+              ? 185_000
+              : type === "git_commit"
+                ? 95_000
+                : 60_000),
       );
       this.pending.set(id, { resolve: (value) => resolve(value as Result), reject, timer });
       void invoke("academic_agent_command", { runtimeId, request: { ...payload, type, id } }).catch(

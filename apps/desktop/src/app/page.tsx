@@ -31,6 +31,7 @@ import {
   ExternalAgentPanel,
   isAgentWorkspaceExpanded,
   readStoredAgentExpanded,
+  SwarmManager,
   useAcademicAgent,
   useAgentReview,
   useAgentSelection,
@@ -1974,6 +1975,8 @@ export default function EditorPage() {
           onClose={() => setPalette(null)}
         />
       )}
+
+      {academicAgent.swarm && <SwarmManager agent={academicAgent} />}
 
       {showGraph && projectPath && (
         <MarkdownGraphModal

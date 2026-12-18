@@ -8,6 +8,7 @@ import { useAcademicAgent } from "./use-academic-agent";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 
 const transport = vi.hoisted(() => ({
   connect: vi.fn(),
@@ -593,5 +594,74 @@ describe("Agent settings auto-save", () => {
     expect(agent.apiKey).toBe("fixture-newest-key");
     expect(credentials.get(apiKeyScope(agent.config))).toBe("fixture-newest-key");
     expect(writeAgentApiKey).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("swarm runs", () => {
+  function saveSwarm(swarm: Record<string, unknown>) {
+    storage.set(
+      "glossa-agent-config-v1:/project",
+      JSON.stringify({ ...DEFAULT_ACADEMIC_CONFIG, model: "fixture-model", swarm }),
+    );
+  }
+  const profile = {
+    id: "codex",
+    enabled: true,
+    agentId: "codex",
+    family: "openai",
+    roles: ["analyst", "verifier"],
+    strengths: ["code"],
+  };
+
+  it("refuses /swarm when swarm mode is off", async () => {
+    saveSwarm({ enabled: false, profiles: [profile] });
+    const agent = await settleAgent("/project");
+    expect(await agent.send("/swarm analyse the results")).toBe(false);
+    expect(renderAgent("/project").error).toBe(englishMessage("agent.swarm.errors.notEnabled"));
+    expect(transport.request).not.toHaveBeenCalledWith("prompt", expect.anything());
+    expect(transport.request).toHaveBeenCalledWith(
+      "configure",
+      expect.objectContaining({ swarm: undefined }),
+    );
+  });
+
+  it("asks for confirmation, then opens a run and prompts the coordinator with the marker", async () => {
+    saveSwarm({ enabled: true, maxMinutes: 15, profiles: [profile] });
+    vi.mocked(invoke).mockImplementation(async (command) =>
+      command === "swarm_open" ? { runId: "r", port: 1, node: "node", shim: "shim" } : undefined,
+    );
+    const agent = await settleAgent("/project");
+    expect(transport.request).toHaveBeenCalledWith(
+      "configure",
+      expect.objectContaining({
+        swarm: expect.objectContaining({
+          enabled: true,
+          profiles: [expect.objectContaining({ id: "codex", roles: ["analyst", "verifier"] })],
+        }),
+      }),
+    );
+    expect(await agent.send("/swarm analyse the results")).toBe(false);
+    const pending = renderAgent("/project");
+    expect(pending.swarmPending?.task).toBe("analyse the results");
+    expect(transport.request).not.toHaveBeenCalledWith("prompt", expect.anything());
+
+    transport.request.mockImplementation(async (type: string) =>
+      type === "prompt" ? { messages: [] } : {},
+    );
+    expect(await pending.confirmSwarm()).toBe(true);
+    expect(invoke).toHaveBeenCalledWith("external_agent_set_subagent_limit", { limit: 3 });
+    expect(invoke).toHaveBeenCalledWith(
+      "swarm_open",
+      expect.objectContaining({ copyLimitMb: 2048 }),
+    );
+    expect(transport.request).toHaveBeenCalledWith(
+      "prompt",
+      { text: "[Glossa swarm run active]\nanalyse the results" },
+      25 * 60_000,
+    );
+    expect(invoke).toHaveBeenCalledWith("swarm_close", expect.anything());
+    const after = renderAgent("/project");
+    expect(after.swarmPending).toBeNull();
+    expect(after.swarm?.status).toBe("ended");
   });
 });

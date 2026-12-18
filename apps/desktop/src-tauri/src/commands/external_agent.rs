@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Mutex,
     },
     time::Duration,
@@ -17,7 +17,8 @@ use tokio::{
     process::{Child, ChildStdin, Command},
 };
 
-const MAX_SUBAGENT_RUNTIMES: usize = 3;
+const DEFAULT_SUBAGENT_RUNTIMES: usize = 3;
+const MAX_SUBAGENT_RUNTIMES: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RuntimePurpose {
@@ -38,12 +39,22 @@ struct Runtime {
     stdin: ChildStdin,
     project: PathBuf,
     purpose: RuntimePurpose,
+    /// A swarm worker's lab copy, used as the session `cwd` instead of the review copy.
+    work_override: Option<PathBuf>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SwarmWorkerRef {
+    run_id: String,
+    worker_id: String,
 }
 
 fn prepare_runtime_slot(
     runtimes: &mut HashMap<String, Runtime>,
     purpose: RuntimePurpose,
     replace_existing: bool,
+    subagent_limit: usize,
 ) -> Result<Vec<Runtime>, String> {
     match purpose {
         RuntimePurpose::Panel => {
@@ -72,7 +83,7 @@ fn prepare_runtime_slot(
                 .values()
                 .filter(|runtime| runtime.purpose == RuntimePurpose::Subagent)
                 .count();
-            if active_subagents >= MAX_SUBAGENT_RUNTIMES {
+            if active_subagents >= subagent_limit {
                 return Err("Too many sub-agents running.".into());
             }
             Ok(Vec::new())
@@ -87,9 +98,18 @@ pub struct ExternalAgentState {
     skills: tokio::sync::Mutex<()>,
     shutting_down: AtomicBool,
     shutdown_complete: AtomicBool,
+    /// Concurrent sub-agent runtimes; 0 means the default.
+    subagent_limit: AtomicUsize,
 }
 
 impl ExternalAgentState {
+    fn subagent_limit(&self) -> usize {
+        match self.subagent_limit.load(Ordering::SeqCst) {
+            0 => DEFAULT_SUBAGENT_RUNTIMES,
+            limit => limit.min(MAX_SUBAGENT_RUNTIMES),
+        }
+    }
+
     pub fn begin_shutdown(&self) -> bool {
         !self.shutting_down.swap(true, Ordering::SeqCst)
     }
@@ -375,6 +395,7 @@ mod tests {
             stdin,
             project: PathBuf::from("."),
             purpose,
+            work_override: None,
         }
     }
 
@@ -384,17 +405,17 @@ mod tests {
         {
             let mut guard = state.runtimes.lock().await;
             // Start panel runtime
-            let replaced = prepare_runtime_slot(&mut guard, RuntimePurpose::Panel, false).unwrap();
+            let replaced = prepare_runtime_slot(&mut guard, RuntimePurpose::Panel, false, DEFAULT_SUBAGENT_RUNTIMES).unwrap();
             assert!(replaced.is_empty());
             guard.insert("panel-1".into(), spawn_dummy_runtime(RuntimePurpose::Panel));
 
             // Second panel without replace_existing is rejected
-            assert!(prepare_runtime_slot(&mut guard, RuntimePurpose::Panel, false).is_err());
+            assert!(prepare_runtime_slot(&mut guard, RuntimePurpose::Panel, false, DEFAULT_SUBAGENT_RUNTIMES).is_err());
 
             // Up to 3 subagents can run alongside the panel runtime
             for idx in 1..=3 {
                 let replaced =
-                    prepare_runtime_slot(&mut guard, RuntimePurpose::Subagent, false).unwrap();
+                    prepare_runtime_slot(&mut guard, RuntimePurpose::Subagent, false, DEFAULT_SUBAGENT_RUNTIMES).unwrap();
                 assert!(replaced.is_empty());
                 guard.insert(
                     format!("sub-{idx}"),
@@ -403,12 +424,12 @@ mod tests {
             }
 
             // 4th subagent is rejected with clear error
-            let fourth = prepare_runtime_slot(&mut guard, RuntimePurpose::Subagent, false);
+            let fourth = prepare_runtime_slot(&mut guard, RuntimePurpose::Subagent, false, DEFAULT_SUBAGENT_RUNTIMES);
             assert_eq!(fourth.err().as_deref(), Some("Too many sub-agents running."));
 
             // replace_existing for panel replaces ONLY the panel runtime, keeping all 3 subagents
             let mut replaced =
-                prepare_runtime_slot(&mut guard, RuntimePurpose::Panel, true).unwrap();
+                prepare_runtime_slot(&mut guard, RuntimePurpose::Panel, true, DEFAULT_SUBAGENT_RUNTIMES).unwrap();
             assert_eq!(replaced.len(), 1);
             assert_eq!(replaced[0].purpose, RuntimePurpose::Panel);
             for runtime in &mut replaced {
@@ -1092,8 +1113,12 @@ pub async fn external_agent_start(
     launch: Option<LaunchOverride>,
     replace_existing: Option<bool>,
     purpose: Option<String>,
+    swarm_worker: Option<SwarmWorkerRef>,
 ) -> Result<String, String> {
     let purpose = parse_purpose(purpose.as_deref())?;
+    if swarm_worker.is_some() && purpose != RuntimePurpose::Subagent {
+        return Err("Swarm workers must run as sub-agents.".into());
+    }
     let entry = agent(&agent_id)?;
     let project_path = project
         .lock()
@@ -1136,7 +1161,12 @@ pub async fn external_agent_start(
     if state.shutting_down.load(Ordering::SeqCst) {
         return Err("Glossa is shutting down.".into());
     }
-    let replaced = prepare_runtime_slot(&mut guard, purpose, replace_existing.unwrap_or(false))?;
+    let replaced = prepare_runtime_slot(
+        &mut guard,
+        purpose,
+        replace_existing.unwrap_or(false),
+        state.subagent_limit(),
+    )?;
     for mut runtime in replaced {
         let _ = runtime.stdin.shutdown().await;
         stop_child(&mut runtime.child).await;
@@ -1151,7 +1181,16 @@ pub async fn external_agent_start(
     }
     #[cfg(unix)]
     launcher.process_group(0);
-    let review_workspace = super::agent_review::workspace(&app, &project_path).await?;
+    let work_override = match &swarm_worker {
+        Some(worker) => Some(
+            super::swarm::worker_dir(&app, &project_path, &worker.run_id, &worker.worker_id).await?,
+        ),
+        None => None,
+    };
+    let review_workspace = match &work_override {
+        Some(directory) => directory.clone(),
+        None => super::agent_review::workspace(&app, &project_path).await?,
+    };
     tokio::fs::create_dir_all(&review_workspace)
         .await
         .map_err(|error| format!("Could not prepare ACP workspace: {error}"))?;
@@ -1223,6 +1262,7 @@ pub async fn external_agent_start(
             stdin,
             project: project_path,
             purpose,
+            work_override,
         },
     );
     Ok(id)
@@ -1253,7 +1293,10 @@ pub async fn external_agent_send(
         return Err("ACP session belongs to another project.".into());
     }
     if message.get("method").and_then(Value::as_str) == Some("session/new") {
-        let work = super::agent_review::workspace(&app, &current).await?;
+        let work = match &runtime.work_override {
+            Some(directory) => directory.clone(),
+            None => super::agent_review::workspace(&app, &current).await?,
+        };
         message["params"]["cwd"] = Value::String(work.to_string_lossy().into_owned());
     }
     let mut bytes = serde_json::to_vec(&message).map_err(|error| error.to_string())?;
@@ -1265,6 +1308,17 @@ pub async fn external_agent_send(
         .await
         .map_err(|_| "ACP write timed out.".to_string())?
         .map_err(|error| error.to_string())
+}
+
+/// Sets how many sub-agent runtimes may run at once (1–6).
+#[tauri::command]
+pub async fn external_agent_set_subagent_limit(
+    state: tauri::State<'_, ExternalAgentState>,
+    limit: usize,
+) -> Result<usize, String> {
+    let limit = limit.clamp(1, MAX_SUBAGENT_RUNTIMES);
+    state.subagent_limit.store(limit, Ordering::SeqCst);
+    Ok(limit)
 }
 
 #[tauri::command]

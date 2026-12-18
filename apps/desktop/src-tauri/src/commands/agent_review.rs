@@ -60,6 +60,82 @@ fn document(path: &Path) -> bool {
         )
 }
 
+/// Whether Agent review tracks this path (manuscripts, bibliographies, notes, tables).
+pub(crate) fn is_document(path: &Path) -> bool {
+    document(path)
+}
+
+/// Writes a proposal into the review workspace when the workspace file still holds
+/// `expected`, so it shows up in the normal Agent review. Used by swarm merges.
+pub(crate) async fn write_proposal(
+    app: &AppHandle,
+    project: &Path,
+    path: &str,
+    expected: Option<String>,
+    content: Option<String>,
+) -> Result<(), String> {
+    if content
+        .as_ref()
+        .is_some_and(|text| text.len() as u64 > MAX_FILE || text.contains('\0'))
+    {
+        return Err("Invalid merged content.".into());
+    }
+    workspace(app, project).await?;
+    let state = app.state::<AgentReviewState>();
+    let guard = state.0.lock().await;
+    let current = guard.as_ref().ok_or("Review workspace unavailable.")?;
+    if current.project != project {
+        return Err("Project changed.".into());
+    }
+    let target = safe_target(&current.work, path).await?;
+    if text_file(&target).await? != expected {
+        return Err("The review copy changed during the merge. Merge again.".into());
+    }
+    match content {
+        Some(content) => {
+            if let Some(parent) = target.parent() {
+                tokio::fs::create_dir_all(parent)
+                    .await
+                    .map_err(|error| error.to_string())?;
+            }
+            tokio::fs::write(target, content)
+                .await
+                .map_err(|error| error.to_string())
+        }
+        None if expected.is_some() => tokio::fs::remove_file(target)
+            .await
+            .map_err(|error| error.to_string()),
+        None => Ok(()),
+    }
+}
+
+/// Current text of a review workspace file, for swarm merges.
+pub(crate) async fn read_proposal(
+    app: &AppHandle,
+    project: &Path,
+    path: &str,
+) -> Result<Option<String>, String> {
+    workspace(app, project).await?;
+    let state = app.state::<AgentReviewState>();
+    let guard = state.0.lock().await;
+    let current = guard.as_ref().ok_or("Review workspace unavailable.")?;
+    if current.project != project {
+        return Err("Project changed.".into());
+    }
+    text_file(&safe_target(&current.work, path).await?).await
+}
+
+/// Whether the review workspace has changes awaiting review.
+pub(crate) async fn has_pending(app: &AppHandle, project: &Path) -> Result<bool, String> {
+    workspace(app, project).await?;
+    let state = app.state::<AgentReviewState>();
+    let guard = state.0.lock().await;
+    match guard.as_ref() {
+        Some(current) if current.project == project => Ok(!current.changes().await?.is_empty()),
+        _ => Ok(false),
+    }
+}
+
 fn relative_path(value: &str) -> Result<PathBuf, String> {
     let path = Path::new(value);
     if value.is_empty() || value.contains('\\') || value.contains(':') || value.chars().any(char::is_control) || value.split('/').any(|part| part.is_empty() || part == "." || part == "..") ||

@@ -157,6 +157,8 @@ function safeSetting(key, value) {
           "permissionMode",
           "allowRead",
           "allowEdits",
+          "subagents",
+          "swarm",
         ];
   const safe = Object.fromEntries(
     Object.entries(parsed).filter(([field]) => allowed.includes(field)),
@@ -185,6 +187,8 @@ function safeSetting(key, value) {
       throw new Error("Invalid web-search configuration.");
     safe.webSearch = { baseUrl: safe.webSearch.baseUrl, ...storedHeaders(safe.webSearch) };
   }
+  if (safe.subagents !== undefined) safe.subagents = storedSubagents(safe.subagents);
+  if (safe.swarm !== undefined) safe.swarm = storedSwarm(safe.swarm);
   if (safe.modelCapabilities !== undefined) {
     const profiles = safe.modelCapabilities;
     const sources = ["provider", "catalog", "manual", "unknown", "runtime"];
@@ -210,6 +214,61 @@ function safeSetting(key, value) {
   }
   return JSON.stringify(safe);
 }
+const plainObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const shortText = (value, limit) => (typeof value === "string" ? value.slice(0, limit) : "");
+const textList = (value, limit) =>
+  Array.isArray(value)
+    ? value
+        .filter((item) => typeof item === "string")
+        .slice(0, limit)
+        .map((item) => item.slice(0, 64))
+    : [];
+
+// Delegation and swarm settings hold no secrets; keep only their known fields.
+function storedSubagents(value) {
+  if (!plainObject(value)) return undefined;
+  return {
+    enabled: value.enabled === true,
+    agents: (Array.isArray(value.agents) ? value.agents : [])
+      .filter(plainObject)
+      .slice(0, 32)
+      .map((agent) => ({
+        id: shortText(agent.id, 64),
+        enabled: agent.enabled === true,
+        specialty: shortText(agent.specialty, 500),
+      })),
+  };
+}
+
+function storedSwarm(value) {
+  if (!plainObject(value)) return undefined;
+  const number = (field) =>
+    typeof value[field] === "number" && Number.isFinite(value[field]) ? value[field] : undefined;
+  return {
+    enabled: value.enabled === true,
+    maxConcurrent: number("maxConcurrent"),
+    maxMinutes: number("maxMinutes"),
+    maxRounds: number("maxRounds"),
+    copyLimitGb: number("copyLimitGb"),
+    allowAnalystCode: value.allowAnalystCode !== false,
+    confirmBeforeStart: value.confirmBeforeStart !== false,
+    profiles: (Array.isArray(value.profiles) ? value.profiles : [])
+      .filter(plainObject)
+      .slice(0, 32)
+      .map((profile) => ({
+        id: shortText(profile.id, 64),
+        enabled: profile.enabled === true,
+        agentId: shortText(profile.agentId, 64),
+        modelId: shortText(profile.modelId, 200),
+        family: shortText(profile.family, 32),
+        roles: textList(profile.roles, 8),
+        strengths: textList(profile.strengths, 16),
+        maxConcurrent: typeof profile.maxConcurrent === "number" ? profile.maxConcurrent : 1,
+        notes: shortText(profile.notes, 500),
+      })),
+  };
+}
+
 export class AppDatabase {
   constructor(filename) {
     mkdirSync(path.dirname(filename), { recursive: true });

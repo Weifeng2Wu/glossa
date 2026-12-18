@@ -20,6 +20,7 @@ pub mod library;
 pub mod pdf_notes;
 pub mod projects;
 pub mod storage;
+pub mod swarm;
 pub mod terminal;
 pub mod util;
 pub mod translation;

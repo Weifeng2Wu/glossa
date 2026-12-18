@@ -11,6 +11,20 @@ type RpcId = string | number;
 type RecordValue = Record<string, unknown>;
 export type AcpAuthMethod = { id: string; name: string; description?: string };
 export type AcpRuntimePurpose = "panel" | "subagent";
+/** An ACP stdio MCP server entry for `session/new`. */
+export type AcpMcpServer = {
+  name: string;
+  command: string;
+  args: string[];
+  env: { name: string; value: string }[];
+};
+export type AcpConnectOptions = {
+  /** Runs the Agent in a swarm worker's lab copy instead of the review copy. */
+  swarmWorker?: { runId: string; workerId: string };
+  mcpServers?: AcpMcpServer[];
+  /** How long to wait for `initialize` and `session/new`; agents that update themselves can start slowly. */
+  startupTimeoutMs?: number;
+};
 
 class AcpRpcError extends Error {
   constructor(
@@ -190,6 +204,8 @@ export class AcpClient {
   private counter = 0;
   private authenticationAbort = new AbortController();
   private workspaceDirectory: string | null = null;
+  private mcpServers: AcpMcpServer[] = [];
+  private startupTimeout = 60_000;
   private receivedImages = new Set<string>();
   private imageWrites = new Set<Promise<void>>();
 
@@ -218,8 +234,11 @@ export class AcpClient {
     launch?: LaunchOverride,
     replaceExisting = false,
     purpose: AcpRuntimePurpose = "panel",
+    options: AcpConnectOptions = {},
   ) {
     this.workspaceDirectory = cwd;
+    this.mcpServers = options.mcpServers ?? [];
+    this.startupTimeout = options.startupTimeoutMs ?? 60_000;
     const early: Envelope[] = [];
     this.unlisten = await listen<Envelope>("external-agent-event", ({ payload }) => {
       if (!this.runtimeId) early.push(payload);
@@ -232,6 +251,7 @@ export class AcpClient {
         launch: launch ?? null,
         replaceExisting,
         purpose,
+        ...(options.swarmWorker ? { swarmWorker: options.swarmWorker } : {}),
       });
       const runtimeId = await this.starting;
       if (this.disposed) {
@@ -240,11 +260,18 @@ export class AcpClient {
       }
       this.runtimeId = runtimeId;
       for (const event of early) if (event.runtimeId === runtimeId) this.receive(event);
-      const initialized = await this.request("initialize", {
-        protocolVersion: 1,
-        clientInfo: { name: "glossa", version: "0.1.3" },
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-      });
+      const initialized = await this.request(
+        "initialize",
+        {
+          protocolVersion: 1,
+          clientInfo: { name: "glossa", version: "0.1.3" },
+          clientCapabilities: {
+            fs: { readTextFile: false, writeTextFile: false },
+            terminal: false,
+          },
+        },
+        this.startupTimeout,
+      );
       if (initialized.protocolVersion !== 1)
         throw new LocalizedError("agent.external.unsupportedProtocol");
       this.supportsImages =
@@ -274,9 +301,9 @@ export class AcpClient {
   }
 
   private async createSession(cwd: string, advertisedMethods: unknown) {
-    const params = { cwd, mcpServers: [] };
+    const params = { cwd, mcpServers: this.mcpServers };
     try {
-      return await this.request("session/new", params);
+      return await this.request("session/new", params, this.startupTimeout);
     } catch (error) {
       if (!(error instanceof AcpRpcError) || error.code !== -32000) throw error;
       const methods = authenticationMethods(advertisedMethods);
@@ -293,7 +320,7 @@ export class AcpClient {
       });
       await this.request("authenticate", { methodId }, 300_000);
       try {
-        return await this.request("session/new", params);
+        return await this.request("session/new", params, this.startupTimeout);
       } catch (retryError) {
         if (retryError instanceof AcpRpcError && retryError.code === -32000)
           throw new LocalizedError("agent.external.authStillRequired");

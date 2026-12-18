@@ -16,6 +16,7 @@ import { ConversationActions } from "./conversation-actions";
 import { ConversationHistory } from "./conversation-history";
 import { MarkdownText } from "./markdown-text";
 import { SubagentCards } from "./subagent-cards";
+import { SwarmConfirmCard, SwarmStatusCard } from "./swarm-run";
 
 export function AcademicAgentPanel({
   agent,
@@ -186,6 +187,21 @@ export function AcademicAgentPanel({
                 runs={subagentRuns}
                 expanded={expanded}
                 onCancel={cancelSubagentTask}
+              />
+            )}
+            {agent.swarmPending && config.swarm && (
+              <SwarmConfirmCard
+                pending={agent.swarmPending}
+                settings={config.swarm}
+                onStart={() => void agent.confirmSwarm()}
+                onCancel={agent.cancelSwarmStart}
+              />
+            )}
+            {agent.swarm && (
+              <SwarmStatusCard
+                snapshot={agent.swarm}
+                onOpen={() => agent.setSwarmViewOpen(true)}
+                onStop={agent.stopSwarm}
               />
             )}
             {activity && (

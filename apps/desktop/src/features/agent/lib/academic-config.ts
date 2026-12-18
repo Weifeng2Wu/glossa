@@ -2,6 +2,7 @@ import { appStorage } from "@/lib/storage/app-storage";
 import { readCapabilityProfiles } from "../../../../../../packages/academic-agent/src/model-capabilities.mjs";
 import type { AcademicConfig, SubagentEntryConfig, SubagentsConfig } from "./academic-client";
 import { EXTERNAL_AGENTS, type ExternalAgentId } from "./external-agent-catalog";
+import { normalizeSwarmSettings } from "./swarm/settings";
 
 export const DEFAULT_ACADEMIC_CONFIG: AcademicConfig = {
   provider: "glossa-custom",
@@ -124,6 +125,7 @@ export function readConfig(storageKey: string): AcademicConfig {
               ? "ask"
               : "restricted",
         ...subagentsConfig(value),
+        ...("swarm" in value && value.swarm ? { swarm: normalizeSwarmSettings(value.swarm) } : {}),
       };
     }
   } catch {}

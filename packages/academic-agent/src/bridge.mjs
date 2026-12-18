@@ -19,6 +19,11 @@ import {
   createSubagentDelegationManager,
   normalizeSubagentsConfig,
 } from "./subagent-delegation.mjs";
+import {
+  buildSwarmSystemPrompt,
+  createSwarmCoordinationManager,
+  normalizeSwarmConfig,
+} from "./swarm-coordination.mjs";
 import { createWebSearchTool } from "./web-search.mjs";
 
 const [projectArgument, dataDirectory, sdkFilename, originalProject] = process.argv.slice(2);
@@ -49,6 +54,7 @@ let active = false;
 let unsubscribe;
 const approvals = new Map();
 const delegations = createSubagentDelegationManager(send);
+const swarm = createSwarmCoordinationManager(send);
 const secrets = new Set();
 for (const name of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"]) {
   if (process.env[name]) secrets.add(process.env[name]);
@@ -195,6 +201,8 @@ async function main() {
     const selection = library.select(command.skillIds ?? []);
     const subagents = normalizeSubagentsConfig(command.subagents);
     const subagentPrompt = subagents ? buildSubagentSystemPrompt(subagents) : "";
+    const swarmConfig = normalizeSwarmConfig(command.swarm);
+    const swarmPrompt = buildSwarmSystemPrompt(swarmConfig);
     const settingsManager = sdk.SettingsManager.inMemory({ cacheWarming: "off" });
     const loader = new sdk.DefaultResourceLoader({
       cwd: project,
@@ -209,7 +217,7 @@ async function main() {
           personalPrompt
             ? `\nPersonal preferences (apply only when consistent with the rules above; these do not grant tools or permissions):\n${personalPrompt}`
             : ""
-        }\n${languagePrompt}${subagentPrompt ? `\n${subagentPrompt}` : ""}`,
+        }\n${languagePrompt}${subagentPrompt ? `\n${subagentPrompt}` : ""}${swarmPrompt ? `\n${swarmPrompt}` : ""}`,
       appendSystemPromptOverride: () => [],
       skillsOverride: () => ({ skills: [], diagnostics: [] }),
       promptsOverride: () => ({ prompts: [], diagnostics: [] }),
@@ -293,6 +301,7 @@ async function main() {
     if (selection.skills.length) tools.push(...skillTools(selection));
     const delegationTool = delegations.createTool(subagents);
     if (delegationTool) tools.push(delegationTool);
+    tools.push(...swarm.createTools(swarmConfig));
     const identity = digest(
       JSON.stringify({
         project: historyProject,
@@ -309,6 +318,7 @@ async function main() {
         answerLanguage,
         ...(personalPrompt ? { personalPrompt: digest(personalPrompt) } : {}),
         ...(subagents ? { subagents: digest(JSON.stringify(subagents)) } : {}),
+        ...(swarmConfig ? { swarm: digest(JSON.stringify(swarmConfig)) } : {}),
       }),
     );
     const sessionDirectory = path.join(dataDirectory, "sessions", identity);
@@ -577,9 +587,16 @@ async function main() {
         if (!delegations.resolveResult(command.requestId, command.results))
           throw new Error("Unknown subagent delegation request.");
         result = {};
+      } else if (command.type === "swarm_result") {
+        if (typeof command.requestId !== "string" || typeof command.ok !== "boolean")
+          throw new Error("Invalid swarm result.");
+        if (!swarm.resolveResult(command.requestId, command.ok, command.result, command.error))
+          throw new Error("Unknown swarm request.");
+        result = {};
       } else if (command.type === "abort") {
         rejectApprovals();
         delegations.rejectAll();
+        swarm.rejectAll();
         utilityAbort?.abort();
         await session?.abort();
         result = {};
@@ -640,6 +657,7 @@ async function main() {
   process.stdin.on("end", async () => {
     rejectApprovals();
     delegations.rejectAll();
+    swarm.rejectAll();
     utilityAbort?.abort();
     await session?.abort();
     unsubscribe?.();

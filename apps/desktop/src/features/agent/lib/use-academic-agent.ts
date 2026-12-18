@@ -31,12 +31,32 @@ import {
   type SubagentRunHandle,
   startSubagentDelegation,
 } from "./subagent-runner";
+import { SwarmController, type SwarmSnapshot } from "./swarm/controller";
+import {
+  displaySwarmPrompt,
+  SWARM_RUN_MARKER,
+  swarmBridgePayload,
+  swarmTask,
+} from "./swarm/settings";
 import { useAgentApiKey } from "./use-agent-api-key";
 
 type DisplayMessage = AcademicMessage & { id: string };
 function displayMessages(messages: AcademicMessage[]): DisplayMessage[] {
-  return messages.map((message) => ({ ...message, id: crypto.randomUUID() }));
+  return messages.map((message) => ({
+    ...message,
+    content: message.role === "user" ? displaySwarmPrompt(message.content) : message.content,
+    id: crypto.randomUUID(),
+  }));
 }
+
+/** A `/swarm` message waiting for the user's confirmation. */
+export type PendingSwarm = {
+  task: string;
+  draft: string;
+  images: ChatImage[];
+  selections: SelectionAttachment[];
+  papers: readonly Paper[];
+};
 
 function abortDelegations(map: Map<string, SubagentRunHandle>) {
   for (const handle of map.values()) handle.cancelAll();
@@ -138,6 +158,13 @@ export function useAcademicAgent({
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [permissions, setPermissions] = useState<EditPermission[]>([]);
   const [subagentRuns, setSubagentRuns] = useState<SubagentRunCard[]>([]);
+  const [swarm, setSwarm] = useState<SwarmSnapshot | null>(null);
+  const [swarmPending, setSwarmPending] = useState<PendingSwarm | null>(null);
+  const [swarmViewOpen, setSwarmViewOpen] = useState(false);
+  const swarmRef = useRef<SwarmController | null>(null);
+  const closeSwarm = (reason: string) => {
+    void swarmRef.current?.close(reason);
+  };
   const [input, setInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [activity, setActivity] = useState("");
@@ -201,6 +228,11 @@ export function useAcademicAgent({
     streamingId.current = null;
     return () => {
       abortDelegations(activeDelegations.current);
+      void swarmRef.current?.close("the project changed");
+      swarmRef.current = null;
+      setSwarm(null);
+      setSwarmViewOpen(false);
+      setSwarmPending(null);
       visionAbort.current?.abort();
       lifecycle.current += 1;
       const client = clientRef.current;
@@ -216,6 +248,11 @@ export function useAcademicAgent({
     setPermissions([]);
     if (!enabled) {
       abortDelegations(activeDelegations.current);
+      void swarmRef.current?.close("the built-in Agent was turned off");
+      swarmRef.current = null;
+      setSwarm(null);
+      setSwarmViewOpen(false);
+      setSwarmPending(null);
       setSubagentRuns([]);
       automaticAttempts.current = { connect: "", configure: "" };
       visionAbort.current?.abort();
@@ -333,6 +370,19 @@ export function useAcademicAgent({
               .catch(() => {});
           }
         });
+      } else if (event.type === "swarm_request") {
+        const controller = swarmRef.current;
+        const respond = (payload: { ok: boolean; result?: unknown; error?: string }) =>
+          void client.request("swarm_result", { requestId: event.id, ...payload }).catch(() => {});
+        if (controller?.state.status !== "running") {
+          respond({ ok: false, error: translate.current("agent.swarm.errors.noRun") });
+          return;
+        }
+        void controller.handle(event.action, event.params).then(
+          (result) => respond({ ok: true, result }),
+          (caught: unknown) =>
+            respond({ ok: false, error: errorMessage(caught, translate.current) }),
+        );
       } else if (event.type === "tool_start" || event.type === "tool_end") {
         setActivity(
           event.isError ? translate.current("agent.toolFailed", { tool: event.tool }) : event.tool,
@@ -350,6 +400,7 @@ export function useAcademicAgent({
       } else if (event.type === "status") setActivity(event.status);
       else if (event.type === "fatal" || event.type === "exit") {
         abortDelegations(activeDelegations.current);
+        closeSwarm("the Agent runtime stopped");
         clientRef.current = null;
         setConnected(false);
         setSession(null);
@@ -661,6 +712,7 @@ export function useAcademicAgent({
       const result = await requestOperation<SessionResult>("configure", {
         ...config,
         subagents: subagentsPayload,
+        swarm: swarmBridgePayload(config.swarm),
         personalPrompt: effectivePersonalPrompt,
         apiKey,
         imageGenerationApiKey,
@@ -687,6 +739,7 @@ export function useAcademicAgent({
     images: ChatImage[] = [],
     selections: SelectionAttachment[] = [],
     papers: readonly Paper[] = [],
+    { swarmConfirmed = false }: { swarmConfirmed?: boolean } = {},
   ) {
     const client = clientRef.current;
     if (
@@ -699,13 +752,44 @@ export function useAcademicAgent({
       !draft.trim()
     )
       return false;
-    const text = withSelectionContext(withPaperContext(draft.trim(), papers), selections);
+    const swarmText = swarmTask(draft);
+    const swarmSettings = config.swarm;
+    if (swarmText !== null) {
+      if (
+        !swarmSettings?.enabled ||
+        !swarmSettings.profiles.some((profile) => profile.enabled && profile.roles.length) ||
+        !swarmBridgePayload(swarmSettings)
+      ) {
+        setError(t("agent.swarm.errors.notEnabled"));
+        return false;
+      }
+      if (!swarmText) {
+        setError(t("agent.swarm.errors.emptyTask"));
+        return false;
+      }
+      if (!directory) return false;
+      if (swarmSettings.confirmBeforeStart && !swarmConfirmed) {
+        setSwarmPending({ task: swarmText, draft, images, selections, papers });
+        setInput("");
+        return false;
+      }
+    }
+    setSwarmPending(null);
+    const text = withSelectionContext(
+      withPaperContext(swarmText ?? draft.trim(), papers),
+      selections,
+    );
     const assistantId = crypto.randomUUID();
+    let swarmController: SwarmController | null = null;
     streamingId.current = assistantId;
     generatedImages.current = [];
     setMessages((current) => [
       ...current,
-      { id: crypto.randomUUID(), role: "user", content: text },
+      {
+        id: crypto.randomUUID(),
+        role: "user",
+        content: swarmText !== null ? `/swarm ${text}` : text,
+      },
       { id: assistantId, role: "assistant", content: "" },
     ]);
     setInput("");
@@ -727,10 +811,37 @@ export function useAcademicAgent({
       abort.signal.throwIfAborted();
       await beforeTurn?.();
       abort.signal.throwIfAborted();
-      const result = await client.request<{ messages: AcademicMessage[] }>("prompt", {
-        text: prepared.text,
+      if (swarmText !== null && swarmSettings && directory) {
+        await swarmRef.current?.close("a new run started");
+        const controller: SwarmController = new SwarmController({
+          settings: swarmSettings,
+          config: configRef.current,
+          project: directory,
+          goal: swarmText,
+          onChange: (snapshot) => {
+            if (swarmRef.current === controller) setSwarm(snapshot);
+          },
+        });
+        swarmRef.current = controller;
+        setSwarmViewOpen(true);
+        swarmController = controller;
+        setSwarm(controller.state);
+        await controller.open();
+        abort.signal.throwIfAborted();
+      }
+      const promptPayload = {
+        text: swarmController ? `${SWARM_RUN_MARKER}\n${prepared.text}` : prepared.text,
         ...(prepared.images.length ? { images: prepared.images } : {}),
-      });
+      };
+      // A swarm turn lasts as long as the run, beyond the usual prompt timeout.
+      const result =
+        swarmController && swarmSettings
+          ? await client.request<{ messages: AcademicMessage[] }>(
+              "prompt",
+              promptPayload,
+              (swarmSettings.maxMinutes + 10) * 60_000,
+            )
+          : await client.request<{ messages: AcademicMessage[] }>("prompt", promptPayload);
       if (clientRef.current === client) {
         const nextMessages = displayMessages(result.messages);
         const lastAssistant = [...nextMessages]
@@ -747,6 +858,7 @@ export function useAcademicAgent({
       return false;
     } finally {
       if (visionAbort.current === abort) visionAbort.current = null;
+      await swarmController?.close("finished");
       await afterTurn?.().catch((caught: unknown) =>
         setError(errorMessage(caught, translate.current)),
       );
@@ -768,6 +880,7 @@ export function useAcademicAgent({
 
   async function stop() {
     abortDelegations(activeDelegations.current);
+    closeSwarm("stopped by the user");
     visionAbort.current?.abort();
     try {
       await clientRef.current?.request("abort");
@@ -778,6 +891,7 @@ export function useAcademicAgent({
 
   async function disconnect() {
     abortDelegations(activeDelegations.current);
+    closeSwarm("the Agent was disconnected");
     visionAbort.current?.abort();
     const client = clientRef.current;
     clientRef.current = null;
@@ -887,6 +1001,30 @@ export function useAcademicAgent({
     permissions,
     subagentRuns,
     cancelSubagentTask,
+    swarm,
+    swarmPending,
+    swarmViewOpen,
+    setSwarmViewOpen,
+    confirmSwarm: () => {
+      const pending = swarmPending;
+      if (!pending) return Promise.resolve(false);
+      return send(pending.draft, pending.images, pending.selections, pending.papers, {
+        swarmConfirmed: true,
+      });
+    },
+    cancelSwarmStart: () => {
+      const pending = swarmPending;
+      setSwarmPending(null);
+      if (pending) setInput((current) => current || pending.draft);
+    },
+    // Stopping the swarm ends the coordinator's turn too, so it cannot carry on alone.
+    stopSwarm: () => void stop(),
+    cancelSwarmWorker: (workerId: string) => {
+      void swarmRef.current?.cancel(workerId).catch(() => {});
+    },
+    swarmChanges: (workerId: string) => swarmRef.current?.changes(workerId) ?? Promise.resolve([]),
+    applySwarmFile: (workerId: string, path: string) =>
+      swarmRef.current?.applyFile(workerId, path) ?? Promise.resolve(),
     input,
     setInput,
     error: error ?? settingsSaveError,

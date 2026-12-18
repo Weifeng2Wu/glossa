@@ -61,6 +61,7 @@ pub fn run() {
         .manage(AcademicAgentState::default())
         .manage(commands::agent_review::AgentReviewState::default())
         .manage(ExternalAgentState::default())
+        .manage(commands::swarm::SwarmState::default())
         .manage(commands::storage::StorageState::default())
         .manage(LaTeXCompilationState::default())
         .manage(commands::pdf_notes::PdfNotesState::default())
@@ -75,6 +76,16 @@ pub fn run() {
             restart_after_update,
             commands::agent_review::agent_review_changes,
             commands::agent_review::agent_review_resolve,
+            commands::swarm::swarm_open,
+            commands::swarm::swarm_close,
+            commands::swarm::swarm_board_post,
+            commands::swarm::swarm_board_read,
+            commands::swarm::swarm_claim,
+            commands::swarm::swarm_worker_prepare,
+            commands::swarm::swarm_worker_changes,
+            commands::swarm::swarm_apply_file,
+            commands::swarm::swarm_review_read,
+            commands::swarm::swarm_review_write,
             commands::fonts::list_system_fonts,
             commands::storage::app_storage_request,
             commands::cloud_backup::cloud_backup_request,
@@ -101,6 +112,7 @@ pub fn run() {
             commands::external_agent::external_agent_start,
             commands::external_agent::external_agent_send,
             commands::external_agent::external_agent_stop,
+            commands::external_agent::external_agent_set_subagent_limit,
             commands::external_agent::agent_shared_skills,
             commands::agent_credentials::agent_api_key_read,
             commands::agent_credentials::agent_api_key_write,

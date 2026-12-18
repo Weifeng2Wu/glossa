@@ -338,6 +338,58 @@ test("provider secrets never enter ordinary settings or migration backups", asyn
   assert.throws(() => database.request({ type: "conversation_list", scope, limit: -1 }));
 });
 
+test("delegation and swarm settings persist with only their known fields", async (context) => {
+  const { database } = await fixture(context);
+  database.set(
+    "glossa-agent-config-v1:/project",
+    JSON.stringify({
+      provider: "custom",
+      model: "test",
+      skillIds: [],
+      subagents: {
+        enabled: true,
+        agents: [{ id: "codex", enabled: true, specialty: "code", apiKey: "secret-value" }],
+      },
+      swarm: {
+        enabled: true,
+        maxConcurrent: 2,
+        maxMinutes: 15,
+        maxRounds: 1,
+        copyLimitGb: 2,
+        allowAnalystCode: false,
+        confirmBeforeStart: true,
+        token: "secret-token",
+        profiles: [
+          {
+            id: "codex",
+            enabled: true,
+            agentId: "codex",
+            modelId: "gpt-5",
+            family: "openai",
+            roles: ["analyst"],
+            strengths: ["code"],
+            maxConcurrent: 1,
+            notes: "",
+            apiKey: "secret-value",
+          },
+        ],
+      },
+    }),
+  );
+  const raw = database.settings()["glossa-agent-config-v1:/project"];
+  assert.doesNotMatch(raw, /secret-value|secret-token/);
+  const saved = JSON.parse(raw);
+  assert.deepEqual(saved.subagents, {
+    enabled: true,
+    agents: [{ id: "codex", enabled: true, specialty: "code" }],
+  });
+  assert.equal(saved.swarm.enabled, true);
+  assert.equal(saved.swarm.allowAnalystCode, false);
+  assert.equal(saved.swarm.maxMinutes, 15);
+  assert.deepEqual(saved.swarm.profiles[0].roles, ["analyst"]);
+  assert.equal(saved.swarm.profiles[0].modelId, "gpt-5");
+});
+
 test("SQLite credentials survive restarts, overwrite per account, and stay outside bootstrap", async (context) => {
   const { database, filename } = await fixture(context);
   const modelAccount = "a".repeat(64);

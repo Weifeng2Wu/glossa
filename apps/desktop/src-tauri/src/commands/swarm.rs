@@ -19,6 +19,8 @@ use tokio::net::{TcpListener, TcpStream};
 
 const SHIM: &str = include_str!("../../../../../packages/academic-agent/src/swarm-board-mcp.mjs");
 const MAX_MESSAGES: usize = 2000;
+/// Covers coarse timestamps (FAT and exFAT round to two seconds).
+const RACY_TIMESTAMP_WINDOW: Duration = Duration::from_secs(3);
 const MAX_BOARD_BYTES: usize = 4 * 1024 * 1024;
 const MAX_TEXT: usize = 8 * 1024;
 const MAX_REFS: usize = 16;
@@ -500,6 +502,20 @@ async fn copy_project(
                 sha,
             },
         );
+    }
+    // A file written again within the filesystem's timestamp resolution keeps its
+    // modification time, so an edit right after the copy would look unchanged.
+    // Entries that close to the end of the copy are always compared by hash.
+    let finished = SystemTime::now();
+    for entry in manifest.values_mut() {
+        let settled = entry.modified.is_some_and(|modified| {
+            finished
+                .duration_since(modified)
+                .is_ok_and(|age| age > RACY_TIMESTAMP_WINDOW)
+        });
+        if !settled {
+            entry.modified = None;
+        }
     }
     Ok((manifest, documents))
 }
@@ -1332,6 +1348,8 @@ mod tests {
         );
         assert_eq!(documents.get("main.tex").map(String::as_str), Some("Intro"));
         assert!(!target.join(".env").exists());
+        // Just copied: timestamps are too fresh to trust, so same-size edits are hashed.
+        assert!(manifest.values().all(|entry| entry.modified.is_none()));
 
         let worker = WorkerCopy { dir: target.clone(), token: String::new(), manifest, documents };
         assert!(worker_changes(root, &worker).await.unwrap().is_empty());

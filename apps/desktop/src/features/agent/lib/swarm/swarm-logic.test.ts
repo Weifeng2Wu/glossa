@@ -5,6 +5,7 @@ import { allowedKinds, isBoardToolCall, rolePermissionPolicy, routeWorker } from
 import {
   DEFAULT_SWARM_SETTINGS,
   defaultProfile,
+  delegationTargets,
   displaySwarmPrompt,
   inferFamily,
   normalizeSwarmSettings,
@@ -283,5 +284,23 @@ describe("three-way merge", () => {
         "See \\citep[p.~3]{smith2020, doe21} and \\cite{x} [@lee2019; see @kim2020, p. 4].",
       ),
     ]).toEqual(["smith2020", "doe21", "x", "lee2019", "kim2020"]);
+  });
+});
+
+describe("delegation targets from the shared team", () => {
+  it("lists each enabled agent once with its first specialty, else the fallback", () => {
+    const targets = delegationTargets(
+      [
+        profile({ id: "claude-a", agentId: "claude", notes: "" }),
+        profile({ id: "claude-b", agentId: "claude", notes: "Reviews prose" }),
+        profile({ id: "codex", agentId: "codex", notes: "  " }),
+        profile({ id: "kimi", agentId: "kimi", enabled: false, notes: "Long documents" }),
+      ],
+      (agentId) => `default ${agentId}`,
+    );
+    expect(targets).toEqual([
+      { agentId: "claude", specialty: "Reviews prose" },
+      { agentId: "codex", specialty: "default codex" },
+    ]);
   });
 });

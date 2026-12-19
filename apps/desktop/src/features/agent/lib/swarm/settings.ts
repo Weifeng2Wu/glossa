@@ -129,6 +129,79 @@ export function defaultProfile(agentId: ExternalAgentId): SwarmWorkerProfile {
   };
 }
 
+/** Profile name based on `base` that no profile in `taken` uses yet. */
+export function uniqueProfileId(base: string, taken: readonly SwarmWorkerProfile[]) {
+  const ids = new Set(taken.map((profile) => profile.id));
+  if (!ids.has(base)) return base;
+  let index = 2;
+  while (ids.has(`${base}-${index}`)) index += 1;
+  return `${base}-${index}`;
+}
+
+/** The built-in specialty shown and sent when a team member has none of its own. */
+export function defaultSpecialty(agentId: ExternalAgentId, t: (key: string) => string): string {
+  const key = `agent.subagents.defaultSpecialty.${agentId}`;
+  const value = t(key);
+  return value === key ? t("agent.subagents.defaultSpecialty.fallback") : value;
+}
+
+/** Matches the storage layer, which keeps at most 32 profiles. */
+export const MAX_PROFILES = 32;
+
+/** An agent enabled for delegation in settings saved before the team list was shared. */
+export type LegacyDelegate = { agentId: ExternalAgentId; specialty: string };
+
+/**
+ * Moves agents enabled for delegation into the shared team list: an agent with no
+ * profile gets one, and its specialty fills profiles whose specialty is still empty.
+ */
+export function mergeLegacyDelegates(
+  settings: SwarmSettings | undefined,
+  delegates: readonly LegacyDelegate[],
+): SwarmSettings | undefined {
+  if (!delegates.length) return settings;
+  const base = settings ?? { ...DEFAULT_SWARM_SETTINGS, profiles: [] };
+  const profiles = [...base.profiles];
+  for (const { agentId, specialty } of delegates) {
+    const text = specialty.trim();
+    if (!profiles.some((profile) => profile.agentId === agentId)) {
+      if (profiles.length >= MAX_PROFILES) continue;
+      profiles.push({
+        ...defaultProfile(agentId),
+        id: uniqueProfileId(agentId, profiles),
+        notes: text,
+      });
+      continue;
+    }
+    if (!text) continue;
+    for (const [index, profile] of profiles.entries()) {
+      if (profile.agentId === agentId && !profile.notes.trim())
+        profiles[index] = { ...profile, notes: text };
+    }
+  }
+  return { ...base, profiles };
+}
+
+/**
+ * Agents Glossa Agent may delegate to: each agent with an enabled profile, once, with
+ * the first specialty written for it, else `fallback`.
+ */
+export function delegationTargets(
+  profiles: readonly SwarmWorkerProfile[],
+  fallback: (agentId: ExternalAgentId) => string,
+): { agentId: ExternalAgentId; specialty: string }[] {
+  const specialties = new Map<ExternalAgentId, string>();
+  for (const profile of profiles) {
+    if (!profile.enabled) continue;
+    const text = profile.notes.trim();
+    if (!specialties.get(profile.agentId)) specialties.set(profile.agentId, text);
+  }
+  return [...specialties].map(([agentId, specialty]) => ({
+    agentId,
+    specialty: specialty || fallback(agentId),
+  }));
+}
+
 function clampNumber(value: unknown, limits: { min: number; max: number; fallback: number }) {
   if (typeof value !== "number" || !Number.isFinite(value)) return limits.fallback;
   return Math.min(limits.max, Math.max(limits.min, value));

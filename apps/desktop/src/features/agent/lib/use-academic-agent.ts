@@ -35,6 +35,8 @@ import { SwarmController, type SwarmSnapshot } from "./swarm/controller";
 import {
   displaySwarmPrompt,
   SWARM_RUN_MARKER,
+  defaultSpecialty,
+  delegationTargets,
   swarmBridgePayload,
   swarmTask,
 } from "./swarm/settings";
@@ -698,15 +700,14 @@ export function useAcademicAgent({
       const subagentsPayload = config.subagents?.enabled
         ? {
             enabled: true,
-            agents: config.subagents.agents
-              .filter((entry) => entry.enabled)
-              .map((entry) => ({
-                id: entry.id,
-                name:
-                  EXTERNAL_AGENTS.find((candidate) => candidate.id === entry.id)?.name ?? entry.id,
-                enabled: true,
-                specialty: entry.specialty,
-              })),
+            agents: delegationTargets(config.swarm?.profiles ?? [], (agentId) =>
+              defaultSpecialty(agentId, t),
+            ).map(({ agentId, specialty }) => ({
+              id: agentId,
+              name: EXTERNAL_AGENTS.find((candidate) => candidate.id === agentId)?.name ?? agentId,
+              enabled: true,
+              specialty,
+            })),
           }
         : undefined;
       const result = await requestOperation<SessionResult>("configure", {

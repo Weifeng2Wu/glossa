@@ -8,8 +8,7 @@ import {
   type AgentSelectionController,
   AgentSelectionSettings,
   ExternalAgentSettings,
-  SubagentsSettings,
-  SwarmSettingsSection,
+  MultiAgentSettings,
 } from "@/features/agent";
 import { useI18n } from "@/features/i18n";
 
@@ -71,8 +70,7 @@ export function AgentConnectionSettings({
       {mode === "builtin" && (
         <>
           <AcademicAgentSettings agent={agent} showPreferences={false} />
-          <SubagentsSettings agent={agent} />
-          <SwarmSettingsSection agent={agent} />
+          <MultiAgentSettings agent={agent} />
         </>
       )}
       {mode === "external" && (

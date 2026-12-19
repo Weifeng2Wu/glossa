@@ -47,14 +47,9 @@ export type ConversationSummary = {
 export type ConversationPreview = ConversationSummary & {
   messages: (AcademicMessage & { id: string })[];
 };
-export type SubagentEntryConfig = {
-  id: ExternalAgentId;
-  enabled: boolean;
-  specialty: string;
-};
+/** Automatic delegation; the agents come from the shared team list in `swarm.profiles`. */
 export type SubagentsConfig = {
   enabled: boolean;
-  agents: SubagentEntryConfig[];
 };
 export type SubagentTaskRequest = {
   agentId: ExternalAgentId;

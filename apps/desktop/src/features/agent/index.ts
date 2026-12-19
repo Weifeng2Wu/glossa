@@ -15,10 +15,9 @@ export {
   ExternalAgentSettings,
 } from "./components/external-agent-settings";
 export { MemorySettings } from "./components/memory-settings";
+export { MultiAgentSettings } from "./components/multi-agent-settings";
 export { SkillsSettings } from "./components/skills-settings";
-export { SubagentsSettings } from "./components/subagents-settings";
 export { SwarmManager } from "./components/swarm-manager";
-export { SwarmSettingsSection } from "./components/swarm-settings";
 export { useAgentReview } from "./lib/use-agent-review";
 export const ExternalAgentPanel = dynamic(
   () => import("./components/external-agent-panel").then((module) => module.ExternalAgentPanel),

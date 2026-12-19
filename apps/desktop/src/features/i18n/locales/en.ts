@@ -1571,13 +1571,12 @@ export const en = {
     subagents: {
       title: "Multi-agent collaboration",
       description:
-        "Allow Glossa Agent to delegate independent read-only analysis subtasks to installed external ACP agents.",
-      enable: "Enable delegation",
+        "Let Glossa Agent work with the external ACP agents you have installed. Both ways below use the same agent team.",
+      delegationTitle: "Automatic delegation",
+      delegationDescription:
+        "During a chat, Glossa Agent decides on its own to hand independent, read-only analysis subtasks to team members and gets a summary back.",
       privacyNotice:
         "Delegated task instructions, project context, and shared memory are sent to the external agent services you enable. Sub-agents run with a best-effort read-only permission policy inside the review copy; any file edits still appear in Glossa's review flow.",
-      noneInstalled:
-        "No installed external ACP agents detected. Install and sign in to an external agent first.",
-      useAsSubagent: "Enable as sub-agent",
       specialtyLabel: "Specialty",
       cancelTask: "Cancel subtask",
       taskPromptLabel: "Delegated instructions",
@@ -1609,7 +1608,6 @@ export const en = {
       title: "Swarm",
       description:
         "Let Glossa Agent coordinate several external agents on one task: they share a board, each works in its own lab copy of the project, and verifiers come from a different model family than the authors.",
-      enable: "Enable swarm mode",
       usage: "Start a run by sending a message that begins with /swarm.",
       privacyNotice:
         "Subtasks, project files copied into each lab copy, shared memory and other agents' board posts are sent to the external agent services you enable.",
@@ -1622,12 +1620,14 @@ export const en = {
       copyLimitGb: "Lab copy limit (GiB)",
       allowAnalystCode: "Let analysts run code",
       confirmBeforeStart: "Confirm before each run",
-      profilesTitle: "Worker profiles",
+      profilesTitle: "Agent team",
       profilesHint:
-        "Each profile is an installed agent, optionally pinned to a model. Roles say what it may do; strengths guide which subtasks it gets.",
-      addProfile: "Add profile",
-      removeProfile: "Remove profile",
-      profileEnabled: "Use this profile",
+        "Both ways use this list. Glossa Agent reads each member's specialty to decide who gets which subtask.",
+      profilesSwarmHint:
+        "For Swarm, a member can be pinned to a model and the same agent can be added more than once; roles say what it may do and strengths guide which subtasks it gets.",
+      addProfile: "Add agent",
+      removeProfile: "Remove from team",
+      profileEnabled: "Enabled",
       profileId: "Name",
       agentLabel: "Agent",
       modelLabel: "Model",
@@ -1636,8 +1636,7 @@ export const en = {
       rolesLabel: "Roles",
       strengthsLabel: "Strengths",
       profileConcurrent: "At once",
-      notesLabel: "Notes for the coordinator",
-      noProfiles: "No worker profiles yet. Add one for each installed agent you want in the swarm.",
+      noProfiles: "The team is empty. Add the installed agents you want to work with.",
       noneInstalled:
         "No installed external ACP agents detected. Install and sign in to an external agent first.",
       role: {

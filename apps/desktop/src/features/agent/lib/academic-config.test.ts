@@ -110,4 +110,56 @@ describe("Agent configuration defaults and migration", () => {
     });
     expect(readConfig("project").imageGeneration).toEqual(DEFAULT_ACADEMIC_CONFIG.imageGeneration);
   });
+  it("moves agents enabled for delegation into the shared team list", () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () =>
+        JSON.stringify({
+          ...DEFAULT_ACADEMIC_CONFIG,
+          subagents: {
+            enabled: true,
+            agents: [
+              { id: "codex", enabled: true, specialty: "Checks proofs" },
+              { id: "claude", enabled: true, specialty: "Reviews prose" },
+              { id: "kimi", enabled: false, specialty: "Long documents" },
+              { id: "unknown-agent", enabled: true, specialty: "x" },
+            ],
+          },
+          swarm: {
+            enabled: true,
+            profiles: [
+              { id: "claude", agentId: "claude", notes: "" },
+              { id: "claude-opus", agentId: "claude", notes: "Kept" },
+            ],
+          },
+        }),
+    });
+    const config = readConfig("project");
+    expect(config.subagents).toEqual({ enabled: true });
+    expect(config.swarm?.enabled).toBe(true);
+    expect(
+      config.swarm?.profiles.map(({ id, agentId, enabled, notes }) => ({
+        id,
+        agentId,
+        enabled,
+        notes,
+      })),
+    ).toEqual([
+      { id: "claude", agentId: "claude", enabled: true, notes: "Reviews prose" },
+      { id: "claude-opus", agentId: "claude", enabled: true, notes: "Kept" },
+      { id: "codex", agentId: "codex", enabled: true, notes: "Checks proofs" },
+    ]);
+  });
+  it("creates the team from delegation settings when Swarm was never configured", () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () =>
+        JSON.stringify({
+          ...DEFAULT_ACADEMIC_CONFIG,
+          subagents: { enabled: false, agents: [{ id: "codex", enabled: true, specialty: "" }] },
+        }),
+    });
+    const config = readConfig("project");
+    expect(config.subagents).toEqual({ enabled: false });
+    expect(config.swarm?.enabled).toBe(false);
+    expect(config.swarm?.profiles.map((profile) => profile.agentId)).toEqual(["codex"]);
+  });
 });

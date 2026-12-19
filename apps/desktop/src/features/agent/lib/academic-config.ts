@@ -1,8 +1,13 @@
 import { appStorage } from "@/lib/storage/app-storage";
 import { readCapabilityProfiles } from "../../../../../../packages/academic-agent/src/model-capabilities.mjs";
-import type { AcademicConfig, SubagentEntryConfig, SubagentsConfig } from "./academic-client";
+import type { AcademicConfig, SubagentsConfig } from "./academic-client";
 import { EXTERNAL_AGENTS, type ExternalAgentId } from "./external-agent-catalog";
-import { normalizeSwarmSettings } from "./swarm/settings";
+import {
+  type LegacyDelegate,
+  mergeLegacyDelegates,
+  normalizeSwarmSettings,
+  type SwarmSettings,
+} from "./swarm/settings";
 
 export const DEFAULT_ACADEMIC_CONFIG: AcademicConfig = {
   provider: "glossa-custom",
@@ -25,29 +30,41 @@ function headerConfig(value: object): { customHeaders?: string } {
 
 const VALID_EXTERNAL_IDS = new Set<string>(EXTERNAL_AGENTS.map((entry) => entry.id));
 
-function subagentsConfig(value: object): { subagents?: SubagentsConfig } {
-  if (!("subagents" in value) || !value.subagents || typeof value.subagents !== "object") {
-    return {};
-  }
-  const raw = value.subagents as Record<string, unknown>;
-  const enabled = raw.enabled === true;
-  const agents: SubagentEntryConfig[] = [];
-  if (Array.isArray(raw.agents)) {
+/**
+ * Delegation switch plus the team list. Settings saved before the list was shared kept
+ * their own delegation agents; those move into `swarm.profiles`.
+ */
+function teamConfig(value: object): { subagents?: SubagentsConfig; swarm?: SwarmSettings } {
+  const raw =
+    "subagents" in value && value.subagents && typeof value.subagents === "object"
+      ? (value.subagents as Record<string, unknown>)
+      : undefined;
+  const delegates: LegacyDelegate[] = [];
+  if (raw && Array.isArray(raw.agents)) {
     const seen = new Set<string>();
     for (const item of raw.agents) {
       if (!item || typeof item !== "object") continue;
       const entry = item as Record<string, unknown>;
-      if (typeof entry.id !== "string" || !VALID_EXTERNAL_IDS.has(entry.id) || seen.has(entry.id))
+      if (
+        entry.enabled !== true ||
+        typeof entry.id !== "string" ||
+        !VALID_EXTERNAL_IDS.has(entry.id) ||
+        seen.has(entry.id)
+      )
         continue;
       seen.add(entry.id);
-      agents.push({
-        id: entry.id as ExternalAgentId,
-        enabled: entry.enabled === true,
+      delegates.push({
+        agentId: entry.id as ExternalAgentId,
         specialty: typeof entry.specialty === "string" ? entry.specialty.slice(0, 500) : "",
       });
     }
   }
-  return { subagents: { enabled, agents } };
+  const stored = "swarm" in value && value.swarm ? normalizeSwarmSettings(value.swarm) : undefined;
+  const swarm = mergeLegacyDelegates(stored, delegates);
+  return {
+    ...(raw ? { subagents: { enabled: raw.enabled === true } } : {}),
+    ...(swarm ? { swarm } : {}),
+  };
 }
 
 export function readConfig(storageKey: string): AcademicConfig {
@@ -124,8 +141,7 @@ export function readConfig(storageKey: string): AcademicConfig {
                 value.allowEdits === true
               ? "ask"
               : "restricted",
-        ...subagentsConfig(value),
-        ...("swarm" in value && value.swarm ? { swarm: normalizeSwarmSettings(value.swarm) } : {}),
+        ...teamConfig(value),
       };
     }
   } catch {}

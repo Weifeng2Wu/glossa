@@ -1503,12 +1503,13 @@ export const zh: TranslationDictionary = {
     collapseWorkspace: "收起到侧栏",
     subagents: {
       title: "多 Agent 协作",
-      description: "允许 Glossa Agent 将可独立并行的只读分析子任务委派给已安装的外部 ACP Agent。",
-      enable: "开启委派",
+      description:
+        "让 Glossa Agent 与已安装的外部 ACP Agent 一起工作。下面两种方式共用同一个 Agent 团队。",
+      delegationTitle: "自动委派",
+      delegationDescription:
+        "对话中由 Glossa Agent 自行判断，把可以并行的只读分析子任务交给团队成员，并取回摘要。",
       privacyNotice:
         "开启后，委派的任务内容、项目上下文与共享记忆会发送给对应外部 Agent 服务。子 Agent 在审阅副本中以尽力而为的只读权限策略运行，任何文件修改都会进入 Glossa 的审阅流程，不会直接改动真实项目。",
-      noneInstalled: "未检测到已安装的外部 ACP Agent。请先安装并在 Agent 面板中连接登录。",
-      useAsSubagent: "启用为子 Agent",
       specialtyLabel: "擅长领域",
       cancelTask: "中止此子任务",
       taskPromptLabel: "委派指令",
@@ -1537,10 +1538,9 @@ export const zh: TranslationDictionary = {
       },
     },
     swarm: {
-      title: "Swarm 多 Agent 协作",
+      title: "Swarm",
       description:
         "让 Glossa Agent 协调多个外部 Agent 共同完成一个任务：它们共享一块看板，各自在项目的独立实验副本中工作，审稿者与作者来自不同的模型家族。",
-      enable: "启用 Swarm 模式",
       usage: "以 /swarm 开头发送消息即可开始一次运行。",
       privacyNotice:
         "子任务内容、复制到各实验副本中的项目文件、共享记忆以及其他 Agent 在看板上的发言，会发送给你启用的外部 Agent 服务。",
@@ -1552,12 +1552,14 @@ export const zh: TranslationDictionary = {
       copyLimitGb: "实验副本上限（GiB）",
       allowAnalystCode: "允许分析者运行代码",
       confirmBeforeStart: "每次运行前确认",
-      profilesTitle: "Worker 配置",
+      profilesTitle: "Agent 团队",
       profilesHint:
-        "每个配置对应一个已安装的 Agent，可指定模型。角色决定它能做什么，特长决定它会被分到哪些子任务。",
-      addProfile: "添加配置",
-      removeProfile: "删除配置",
-      profileEnabled: "使用此配置",
+        "两种方式共用这份列表。Glossa Agent 根据每个成员的擅长领域决定把哪些子任务交给谁。",
+      profilesSwarmHint:
+        "在 Swarm 中，成员可以指定模型，同一个 Agent 也可以添加多次；角色决定它能做什么，特长决定它会被分到哪些子任务。",
+      addProfile: "添加 Agent",
+      removeProfile: "从团队移除",
+      profileEnabled: "启用",
       profileId: "名称",
       agentLabel: "Agent",
       modelLabel: "模型",
@@ -1566,8 +1568,7 @@ export const zh: TranslationDictionary = {
       rolesLabel: "角色",
       strengthsLabel: "特长",
       profileConcurrent: "同时",
-      notesLabel: "给协调者的备注",
-      noProfiles: "还没有 Worker 配置。为每个想加入 Swarm 的已安装 Agent 添加一个。",
+      noProfiles: "团队还是空的。添加想要一起工作的已安装 Agent。",
       noneInstalled: "未检测到已安装的外部 ACP Agent。请先安装并登录一个外部 Agent。",
       role: {
         researcher: "研究者",

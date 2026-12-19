@@ -1565,13 +1565,12 @@ export const ko: TranslationDictionary = {
     subagents: {
       title: "다중 Agent 협업",
       description:
-        "Glossa Agent가 독립적인 읽기 전용 분석 하위 작업을 설치된 외부 ACP Agent에 위임할 수 있습니다.",
-      enable: "위임 사용",
+        "Glossa Agent가 설치된 외부 ACP Agent와 함께 작업합니다. 아래 두 방식은 같은 Agent 팀을 사용합니다.",
+      delegationTitle: "자동 위임",
+      delegationDescription:
+        "대화 중 Glossa Agent가 스스로 판단해 병렬로 처리할 수 있는 읽기 전용 분석 하위 작업을 팀원에게 맡기고 요약을 받아옵니다.",
       privacyNotice:
         "위임을 켜면 위임된 작업 내용, 프로젝트 맥락 및 공유 메모리가 활성화한 외부 Agent 서비스로 전송됩니다. 서브 Agent는 검토 사본에서 최선형 읽기 전용 권한 정책으로 실행되며, 파일 수정이 발생해도 Glossa 검토 흐름에 표시됩니다.",
-      noneInstalled:
-        "설치된 외부 ACP Agent가 없습니다. 먼저 외부 Agent를 설치하고 Agent 패널에서 연결해 로그인하세요.",
-      useAsSubagent: "서브 Agent로 사용",
       specialtyLabel: "전문 분야",
       cancelTask: "하위 작업 취소",
       taskPromptLabel: "위임 지시사항",
@@ -1600,10 +1599,9 @@ export const ko: TranslationDictionary = {
       },
     },
     swarm: {
-      title: "Swarm 멀티 에이전트 협업",
+      title: "Swarm",
       description:
         "Glossa Agent가 여러 외부 에이전트를 조율해 하나의 작업을 수행합니다. 에이전트들은 공유 보드를 사용하고, 각자 프로젝트의 독립된 실험 사본에서 작업하며, 검토자는 작성자와 다른 모델 계열에서 선택됩니다.",
-      enable: "Swarm 모드 사용",
       usage: "/swarm으로 시작하는 메시지를 보내면 실행이 시작됩니다.",
       privacyNotice:
         "하위 작업 내용, 각 실험 사본에 복사된 프로젝트 파일, 공유 메모리, 다른 에이전트의 보드 게시물이 사용하도록 설정한 외부 에이전트 서비스로 전송됩니다.",
@@ -1616,12 +1614,14 @@ export const ko: TranslationDictionary = {
       copyLimitGb: "실험 사본 한도(GiB)",
       allowAnalystCode: "분석자의 코드 실행 허용",
       confirmBeforeStart: "실행 전마다 확인",
-      profilesTitle: "Worker 프로필",
+      profilesTitle: "Agent 팀",
       profilesHint:
-        "각 프로필은 설치된 에이전트 하나이며, 모델을 지정할 수 있습니다. 역할은 할 수 있는 일을, 강점은 배정될 하위 작업을 정합니다.",
-      addProfile: "프로필 추가",
-      removeProfile: "프로필 삭제",
-      profileEnabled: "이 프로필 사용",
+        "두 방식 모두 이 목록을 사용합니다. Glossa Agent는 각 팀원의 전문 분야를 보고 어떤 하위 작업을 누구에게 맡길지 정합니다.",
+      profilesSwarmHint:
+        "Swarm에서는 팀원마다 모델을 지정할 수 있고 같은 에이전트를 여러 번 추가할 수 있습니다. 역할은 할 수 있는 일을, 강점은 배정될 하위 작업을 정합니다.",
+      addProfile: "Agent 추가",
+      removeProfile: "팀에서 제거",
+      profileEnabled: "사용",
       profileId: "이름",
       agentLabel: "에이전트",
       modelLabel: "모델",
@@ -1630,9 +1630,7 @@ export const ko: TranslationDictionary = {
       rolesLabel: "역할",
       strengthsLabel: "강점",
       profileConcurrent: "동시",
-      notesLabel: "코디네이터 참고 사항",
-      noProfiles:
-        "아직 Worker 프로필이 없습니다. Swarm에 참여시킬 설치된 에이전트마다 하나씩 추가하세요.",
+      noProfiles: "팀이 비어 있습니다. 함께 작업할 설치된 Agent를 추가하세요.",
       noneInstalled:
         "설치된 외부 ACP 에이전트를 찾지 못했습니다. 먼저 외부 에이전트를 설치하고 로그인하세요.",
       role: {

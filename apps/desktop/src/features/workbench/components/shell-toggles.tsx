@@ -3,6 +3,7 @@
 import {
   GearIcon,
   GraphIcon,
+  LightbulbIcon,
   SidebarSimpleIcon,
   SparkleIcon,
   TerminalWindowIcon,
@@ -52,11 +53,14 @@ export function SidebarToggle({ toggle }: { toggle: ShellToggle }) {
 
 /** The panels that open beside the document, at the end of the header. */
 export function PanelToggles({
+  capture,
   graph,
   terminal,
   agent,
   settings,
 }: {
+  /** Opens the quick-capture box for an idea. */
+  capture?: ShellToggle;
   graph: ShellToggle;
   terminal: ShellToggle;
   agent: ShellToggle;
@@ -65,6 +69,11 @@ export function PanelToggles({
   const { t } = useI18n();
   return (
     <div className="flex items-center gap-0.5">
+      {capture && (
+        <ToggleButton label={t("ideas.actions.capture")} toggle={capture}>
+          <LightbulbIcon className="size-4" aria-hidden="true" />
+        </ToggleButton>
+      )}
       <ToggleButton label={t("workbench.graph")} toggle={graph}>
         <GraphIcon className="size-4" aria-hidden="true" />
       </ToggleButton>

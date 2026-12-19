@@ -3,6 +3,11 @@
 export { SettingsPage } from "./components/settings-page";
 export * from "./lib/editor-settings";
 export * from "./lib/font-stacks";
+export {
+  type GlobalShortcutStatus,
+  setGlobalShortcutStatus,
+  useGlobalShortcutStatus,
+} from "./lib/global-shortcut-status";
 export * from "./lib/keyboard-shortcuts";
 export { parseLayoutImage, parseLayoutPdf, requireLayoutConfig } from "./lib/layout-parser";
 export * from "./lib/theme";

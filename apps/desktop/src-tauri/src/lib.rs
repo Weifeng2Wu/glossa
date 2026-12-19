@@ -51,13 +51,18 @@ pub fn run() {
     if let Some(key) = option_env!("GLOSSA_UPDATER_PUBLIC_KEY").filter(|key| !key.trim().is_empty()) {
         updater = updater.pubkey(key.trim());
     }
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // The quick-capture shortcut is registered from Rust; the webview gets no plugin permissions.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    builder
         .plugin(updater.build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_os::init())
         .manage(PtyState::default())
+        .manage(commands::quick_capture::QuickCaptureState::default())
         .manage(AcademicAgentState::default())
         .manage(commands::agent_review::AgentReviewState::default())
         .manage(ExternalAgentState::default())
@@ -92,6 +97,7 @@ pub fn run() {
             commands::cloud_sync::cloud_sync_request,
             commands::projects::projects_list,
             commands::projects::projects_create,
+            commands::quick_capture::quick_capture_set_shortcut,
             commands::layout_parser::layout_parser_request,
             commands::translation::translation_request,
             commands::library::library_import_pdf,

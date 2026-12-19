@@ -2,6 +2,7 @@ export const SHORTCUTS = [
   { id: "openProject", category: "general", scope: "app", default: "Mod+O" },
   { id: "newDrawing", category: "general", scope: "app", default: "Mod+Alt+D" },
   { id: "newMindmap", category: "general", scope: "app", default: "Mod+Alt+M" },
+  { id: "captureIdea", category: "general", scope: "app", default: "Mod+Alt+I" },
   { id: "closeTab", category: "general", scope: "app", default: "Mod+W" },
   { id: "settings", category: "general", scope: "app", default: "Mod+," },
   { id: "sidebar", category: "view", scope: "app", default: "Mod+Shift+E" },

@@ -4,6 +4,7 @@ import {
   BooksIcon,
   FilesIcon,
   GitBranchIcon,
+  LightbulbIcon,
   ListBulletsIcon,
   MagnifyingGlassIcon,
 } from "@phosphor-icons/react";
@@ -11,7 +12,7 @@ import { motion } from "framer-motion";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/features/i18n";
 
-export const SIDEBAR_VIEWS = ["files", "search", "outline", "library", "git"] as const;
+export const SIDEBAR_VIEWS = ["files", "search", "outline", "library", "ideas", "git"] as const;
 export type SidebarView = (typeof SIDEBAR_VIEWS)[number];
 
 const VIEW_ICONS: Record<SidebarView, typeof FilesIcon> = {
@@ -19,6 +20,7 @@ const VIEW_ICONS: Record<SidebarView, typeof FilesIcon> = {
   search: MagnifyingGlassIcon,
   outline: ListBulletsIcon,
   library: BooksIcon,
+  ideas: LightbulbIcon,
   git: GitBranchIcon,
 };
 

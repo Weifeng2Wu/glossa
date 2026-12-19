@@ -463,6 +463,13 @@ export const MonacoEditor = memo(function MonacoEditor({
         editor.focus();
         return editor.executeEdits("insert-text", [{ range, text, forceMoveMarkers: true }]);
       },
+      selection: () => {
+        const range = editor.getSelection();
+        const model = editor.getModel();
+        return range && model && !range.isEmpty()
+          ? { text: model.getValueInRange(range), line: range.startLineNumber }
+          : null;
+      },
     };
     const reportCaret = () => {
       const selection = editor.getSelection();

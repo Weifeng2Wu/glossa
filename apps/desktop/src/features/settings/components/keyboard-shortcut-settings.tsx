@@ -5,6 +5,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { type ReactNode, useRef, useState } from "react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/features/i18n";
+import { useGlobalShortcutStatus } from "../lib/global-shortcut-status";
 import {
   DEFAULT_SHORTCUTS,
   displayShortcut,
@@ -33,6 +34,7 @@ export function KeyboardShortcutSettings({
   const [confirmReset, setConfirmReset] = useState(false);
   const cancelReset = useRef<HTMLButtonElement>(null);
   const mac = isMac();
+  const globalStatus = useGlobalShortcutStatus();
   const customized = SHORTCUTS.some((item) => bindings[item.id] !== DEFAULT_SHORTCUTS[item.id]);
   const normalizedQuery = query.trim().toLowerCase();
   const matching = SHORTCUTS.filter((item) =>
@@ -94,10 +96,21 @@ export function KeyboardShortcutSettings({
                   key={item.id}
                   className="flex min-h-12 items-center justify-between gap-4 px-4 py-2"
                 >
-                  <span className="text-sm text-foreground">
+                  <span className="min-w-0 text-sm text-foreground">
                     {t(`shortcuts.actions.${item.id}`)}
                     {bindings[item.id] !== item.default && (
                       <span className="ml-2 text-xs text-accent">{t("shortcuts.custom")}</span>
+                    )}
+                    {item.id === "captureIdea" && globalStatus !== "off" && (
+                      <span
+                        className={`mt-0.5 block text-xs ${globalStatus === "active" ? "text-muted" : "text-warning"}`}
+                      >
+                        {t(
+                          globalStatus === "active"
+                            ? "shortcuts.globalActive"
+                            : "shortcuts.globalUnavailable",
+                        )}
+                      </span>
                     )}
                   </span>
                   <div className="flex shrink-0 items-center gap-1">

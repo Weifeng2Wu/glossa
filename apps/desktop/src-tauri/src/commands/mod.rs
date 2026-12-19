@@ -19,6 +19,7 @@ pub mod layout_parser;
 pub mod library;
 pub mod pdf_notes;
 pub mod projects;
+pub mod quick_capture;
 pub mod storage;
 pub mod swarm;
 pub mod terminal;

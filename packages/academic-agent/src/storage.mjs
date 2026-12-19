@@ -46,6 +46,7 @@ const KEYS = new Set([
   "glossa-writing-checks-v1",
   "glossa-embedding-v1",
   "glossa-quick-start-v1",
+  "glossa-ideas-inbox-v1",
   "glossa-keyboard-shortcuts-v1",
   "glossa-auto-update-v1",
   "glossa-cloud-sync-v1",

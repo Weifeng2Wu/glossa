@@ -71,6 +71,15 @@ import {
 import { GitSidebar } from "@/features/git/components/git-sidebar";
 import { useI18n } from "@/features/i18n";
 import {
+  addToAppInbox,
+  CaptureBox,
+  captureContext,
+  type IdeaSource,
+  SidebarIdeasPanel,
+  useGlobalCaptureShortcut,
+  useIdeas,
+} from "@/features/ideas";
+import {
   compiledPdfPath,
   detectTypst,
   findMainTexFile,
@@ -370,6 +379,36 @@ export default function EditorPage() {
     readFile: daemon.readFile,
     writeFile: editor.writeFile,
   });
+
+  // ── Quick capture ("闪念"): one idea, from anywhere, into ideas/ ─────────────
+  const ideas = useIdeas({
+    projectPath,
+    files: daemon.files,
+    readFile: daemon.readFile,
+    writeFile: editor.writeFile,
+    createDirectory: daemon.createDirectory,
+    renamePath: daemon.renamePath,
+    deletePath: daemon.deletePath,
+    change: daemon.lastFileChange,
+  });
+  const [capture, setCapture] = useState<{ source?: IdeaSource } | null>(null);
+  const captureFrom = useRef<string | null>(null);
+  captureFrom.current = selectedFile ?? null;
+  const openCapture = useCallback(() => {
+    const source = captureContext(captureFrom.current);
+    setCapture((current) => current ?? { source });
+  }, []);
+  useGlobalCaptureShortcut(shortcuts.captureIdea, openCapture);
+  const captureIdea = ideas.capture;
+  const saveIdea = useCallback(
+    async (text: string, source: IdeaSource | undefined) => {
+      const created = new Date();
+      if (projectPath) await captureIdea({ text, created, source });
+      else addToAppInbox(text, created);
+      toast(t(projectPath ? "ideas.capture.saved" : "ideas.capture.savedDevice"), "success");
+    },
+    [projectPath, captureIdea, toast, t],
+  );
 
   // ── Agents ────────────────────────────────────────────────────────────────
   const agentSelection = useAgentSelection();
@@ -970,48 +1009,50 @@ export default function EditorPage() {
       )
         return;
       const pressed = (id: keyof typeof shortcuts) => matchesShortcut(event, shortcuts[id]);
-      if (settingsTab && !pressed("settings")) return;
+      if (settingsTab && !pressed("settings") && !pressed("captureIdea")) return;
       if (projectPath && (pressed("newDrawing") || pressed("newMindmap"))) {
         event.preventDefault();
         event.stopPropagation();
         setCreateDialog(pressed("newDrawing") ? "drawing" : "mindmap");
         return;
       }
-      const action = pressed("openProject")
-        ? () => void openFolder()
-        : pressed("closeTab")
-          ? () => selectedFile && editor.close("primary", [selectedFile])
-          : pressed("compile")
-            ? () => void compileProject()
-            : pressed("settings")
-              ? () => setSettingsTab((tab) => (tab ? null : "general"))
-              : pressed("sidebar")
-                ? () => setShowSidebar((shown) => !shown)
-                : pressed("terminal")
-                  ? () => setShowTerminal((shown) => !shown)
-                  : pressed("search")
-                    ? () => showSidebarTab("search")
-                    : pressed("library")
-                      ? () => showSidebarTab("library")
-                      : pressed("git")
-                        ? () => showSidebarTab("git")
-                        : pressed("agent")
-                          ? toggleAgent
-                          : pressed("toggleAgentExpand")
-                            ? toggleAgentExpand
-                            : pressed("quickOpen")
-                              ? () => setPalette("open")
-                              : pressed("commandPalette")
-                                ? () => setPalette("command")
-                                : pressed("cite")
-                                  ? () => setPalette("cite")
-                                  : pressed("exportManuscript")
-                                    ? manuscriptActions.current.exportDraft
-                                    : pressed("checkManuscript")
-                                      ? manuscriptActions.current.check
-                                      : pressed("focusMode")
-                                        ? toggleFocusMode
-                                        : null;
+      const action = pressed("captureIdea")
+        ? openCapture
+        : pressed("openProject")
+          ? () => void openFolder()
+          : pressed("closeTab")
+            ? () => selectedFile && editor.close("primary", [selectedFile])
+            : pressed("compile")
+              ? () => void compileProject()
+              : pressed("settings")
+                ? () => setSettingsTab((tab) => (tab ? null : "general"))
+                : pressed("sidebar")
+                  ? () => setShowSidebar((shown) => !shown)
+                  : pressed("terminal")
+                    ? () => setShowTerminal((shown) => !shown)
+                    : pressed("search")
+                      ? () => showSidebarTab("search")
+                      : pressed("library")
+                        ? () => showSidebarTab("library")
+                        : pressed("git")
+                          ? () => showSidebarTab("git")
+                          : pressed("agent")
+                            ? toggleAgent
+                            : pressed("toggleAgentExpand")
+                              ? toggleAgentExpand
+                              : pressed("quickOpen")
+                                ? () => setPalette("open")
+                                : pressed("commandPalette")
+                                  ? () => setPalette("command")
+                                  : pressed("cite")
+                                    ? () => setPalette("cite")
+                                    : pressed("exportManuscript")
+                                      ? manuscriptActions.current.exportDraft
+                                      : pressed("checkManuscript")
+                                        ? manuscriptActions.current.check
+                                        : pressed("focusMode")
+                                          ? toggleFocusMode
+                                          : null;
       if (!action) return;
       event.preventDefault();
       // Keep the focused editor from also handling the combination.
@@ -1033,6 +1074,7 @@ export default function EditorPage() {
     toggleAgent,
     toggleAgentExpand,
     toggleFocusMode,
+    openCapture,
   ]);
 
   // ── Editor area ───────────────────────────────────────────────────────────
@@ -1359,6 +1401,8 @@ export default function EditorPage() {
           }),
         ]
       : []),
+    command("captureIdea", openCapture, "captureIdea"),
+    command("showIdeas", () => showSidebarTab("ideas")),
     command("toggleFocusMode", toggleFocusMode, "focusMode"),
     ...(manuscriptPath
       ? [
@@ -1583,6 +1627,11 @@ export default function EditorPage() {
           )}
           {projectPath && <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />}
           <PanelToggles
+            capture={{
+              active: Boolean(capture),
+              keys: keys("captureIdea"),
+              onToggle: openCapture,
+            }}
             graph={{ active: showGraph, onToggle: () => setShowGraph((shown) => !shown) }}
             terminal={{
               active: showTerminal,
@@ -1729,6 +1778,21 @@ export default function EditorPage() {
                       setShowAgent(true);
                     }}
                     openRequest={libraryRequest}
+                  />
+                )}
+                {sidebarTab === "ideas" && (
+                  <SidebarIdeasPanel
+                    projectPath={projectPath}
+                    controller={ideas}
+                    papers={library.library.items}
+                    captureKeys={keys("captureIdea")}
+                    onCapture={openCapture}
+                    onOpenFile={(path) => void openFile(path)}
+                    onAskAgent={(prompt) => {
+                      setPendingAgentMessage(prompt);
+                      setShowAgent(true);
+                    }}
+                    onError={(message) => toast(message, "error")}
                   />
                 )}
                 {/* Stays mounted so a commit in progress survives switching tabs. */}
@@ -1953,6 +2017,14 @@ export default function EditorPage() {
         )}
       </main>
 
+      {capture && (
+        <CaptureBox
+          source={capture.source}
+          inProject={Boolean(projectPath)}
+          onSave={saveIdea}
+          onClose={() => setCapture(null)}
+        />
+      )}
       {palette && (
         <CommandPalette
           key={palette}

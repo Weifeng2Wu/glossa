@@ -3,6 +3,8 @@ export type ActiveEditor = {
   language: () => string;
   /** Replaces the selection with `text`; false when the editor rejected the edit. */
   insert: (text: string) => boolean;
+  /** The selected text and the line it starts on; null when nothing is selected. */
+  selection?: () => { text: string; line: number } | null;
 };
 
 /** Where the caret is in the active editor; `selected` counts selected characters. */

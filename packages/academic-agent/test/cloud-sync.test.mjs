@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
@@ -424,7 +433,7 @@ test("a listed cloud project downloads into a new folder, on any device", async 
     await mkdir(destination);
     const { project } = await side.sync({ type: "download_project", destination, projectId });
     assert.equal(project.downloaded, 2);
-    assert.equal(project.path, path.join(destination, "thesis"));
+    assert.equal(project.path, path.join(await realpath(destination), "thesis"));
     assert.equal(await readFile(path.join(project.path, "ch1.md"), "utf8"), "# One");
     await assert.rejects(
       side.sync({ type: "download_project", destination, projectId }),

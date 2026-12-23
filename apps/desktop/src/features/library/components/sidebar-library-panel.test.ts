@@ -19,6 +19,7 @@ vi.mock("@/lib/storage/app-storage", () => ({
     setItem: (key: string, value: string) => void stored.set(key, value),
     removeItem: (key: string) => void stored.delete(key),
   },
+  onStorageRefreshed: () => () => {},
 }));
 
 const entry = (key: string, fields: Partial<LibraryItem>): LibraryItem => ({

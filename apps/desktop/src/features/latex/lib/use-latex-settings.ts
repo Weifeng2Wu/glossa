@@ -5,26 +5,36 @@ import {
   type LaTeXSettings,
   type MainFileDetectionResult,
 } from "@/features/latex/lib/types";
-import { appStorage } from "@/lib/storage/app-storage";
+import { appStorage, onStorageRefreshed } from "@/lib/storage/app-storage";
 
 const STORAGE_KEY = "latex-settings";
 
-export function useLatexSettings() {
-  const [settings, setSettings] = useState<LaTeXSettings>(() => {
-    if (typeof window === "undefined") {
-      return DEFAULT_LATEX_SETTINGS;
-    }
-    try {
-      const saved = appStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        return { ...DEFAULT_LATEX_SETTINGS, ...parsed };
-      }
-    } catch {
-      // Ignore parse errors
-    }
+function readSettings(): LaTeXSettings {
+  if (typeof window === "undefined") {
     return DEFAULT_LATEX_SETTINGS;
-  });
+  }
+  try {
+    const saved = appStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      return { ...DEFAULT_LATEX_SETTINGS, ...parsed };
+    }
+  } catch {
+    // Ignore parse errors
+  }
+  return DEFAULT_LATEX_SETTINGS;
+}
+
+export function useLatexSettings() {
+  const [settings, setSettings] = useState<LaTeXSettings>(readSettings);
+  // The main file belongs to the open project, not to the device the settings came from.
+  useEffect(
+    () =>
+      onStorageRefreshed(STORAGE_KEY, () =>
+        setSettings((prev) => ({ ...readSettings(), mainFile: prev.mainFile })),
+      ),
+    [],
+  );
 
   const [detectionResult, setDetectionResult] = useState<MainFileDetectionResult | null>(null);
   const [isDetecting, setIsDetecting] = useState(false);

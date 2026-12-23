@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { appStorage } from "@/lib/storage/app-storage";
+import { appStorage, onStorageRefreshed } from "@/lib/storage/app-storage";
 import {
   DEFAULT_SHORTCUTS,
   parseShortcutBindings,
@@ -32,7 +32,9 @@ function snapshot() {
 function subscribe(notify: () => void) {
   window.addEventListener(changed, notify);
   window.addEventListener("storage", notify);
+  const stopRefresh = onStorageRefreshed(SHORTCUT_STORAGE_KEY, notify);
   return () => {
+    stopRefresh();
     window.removeEventListener(changed, notify);
     window.removeEventListener("storage", notify);
   };

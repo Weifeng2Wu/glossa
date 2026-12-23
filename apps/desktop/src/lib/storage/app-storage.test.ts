@@ -118,4 +118,37 @@ describe("SQLite settings adapter", () => {
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(read).not.toHaveBeenCalledWith(key);
   });
+
+  it("shows values another process wrote and announces them, without undoing newer edits", async () => {
+    setupDesktop();
+    vi.mocked(invoke).mockResolvedValueOnce({
+      settings: { theme: "light", "glossa-locale": "en", "latex-settings": "{}" },
+    });
+    const { appStorage, initializeAppStorage, onStorageRefreshed, refreshAppStorage } =
+      await import("./app-storage");
+    await initializeAppStorage();
+    const theme = vi.fn();
+    const locale = vi.fn();
+    const memory = vi.fn();
+    onStorageRefreshed("theme", theme);
+    onStorageRefreshed("glossa-locale", locale);
+    const stop = onStorageRefreshed("glossa-agent-memory-project-v1:", memory);
+
+    const answer = {
+      settings: { theme: "nord", "glossa-locale": "ko", "glossa-agent-memory-project-v1:p": "[]" },
+    };
+    vi.mocked(invoke).mockImplementationOnce(async () => {
+      appStorage.setItem("glossa-locale", "zh"); // Edited while the database was being read.
+      return answer;
+    });
+    const changed = await refreshAppStorage();
+    expect(changed.sort()).toEqual(["glossa-agent-memory-project-v1:p", "latex-settings", "theme"]);
+    expect(appStorage.getItem("theme")).toBe("nord");
+    expect(appStorage.getItem("glossa-locale")).toBe("zh");
+    expect(appStorage.getItem("latex-settings")).toBeNull();
+    expect(theme).toHaveBeenCalledOnce();
+    expect(memory).toHaveBeenCalledOnce();
+    expect(locale).not.toHaveBeenCalled();
+    stop();
+  });
 });

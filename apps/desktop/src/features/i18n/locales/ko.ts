@@ -62,6 +62,25 @@ export const ko: TranslationDictionary = {
     failed: "동기화 실패: {error}",
     conflictsSummary: "충돌한 파일 {count}개를 나란히 보관했습니다",
     deletedSummary: "다른 기기에서 삭제된 파일 {count}개를 .glossa/sync-trash로 옮겼습니다",
+    createdSummary:
+      "이 폴더용 클라우드 프로젝트를 새로 만들었습니다. 기존 프로젝트는 아래 목록에서 다운로드하십시오",
+    projectOffSummary: "프로젝트 파일은 동기화하지 않음(꺼짐)",
+    projectOffHint:
+      "프로젝트 파일 동기화가 꺼져 있습니다. ‘지금 동기화’는 설정과 공유 메모리만 동기화하며 프로젝트 파일은 업로드하거나 다운로드하지 않습니다.",
+    noProjectHint:
+      "열린 프로젝트가 없어 설정만 동기화합니다. 파일을 동기화하려면 프로젝트를 여십시오.",
+    projects: {
+      title: "클라우드 프로젝트",
+      hint: "계정에 있는 프로젝트를 이 기기의 새 폴더로 다운로드합니다.",
+      show: "프로젝트 보기",
+      refresh: "새로 고침",
+      empty: "클라우드에 프로젝트가 없습니다. 파일이 있는 기기에서 먼저 프로젝트를 동기화하십시오.",
+      details: "파일 {count}개 · {size} · {date} 업데이트",
+      download: "다운로드…",
+      downloadNamed: "{name} 다운로드",
+      downloaded: "파일 {count}개를 {path}에 다운로드했습니다",
+      open: "프로젝트 열기",
+    },
     skippedSummary: "이 기기에서 복호화할 수 없는 항목 {count}개",
     errors: {
       passphraseRequired:
@@ -77,6 +96,10 @@ export const ko: TranslationDictionary = {
         "다른 기기가 이 프로젝트를 계속 업데이트하고 있습니다. 잠시 후 다시 동기화하십시오.",
       fileChanged: "업로드 중에 파일이 바뀌었습니다. 다시 동기화하십시오.",
       corruptBlob: "서버에서 받은 파일이 손상되었습니다. 다시 동기화하십시오.",
+      folderExists:
+        "해당 위치에 프로젝트와 이름이 같은 폴더가 이미 있습니다. 다른 위치를 선택하십시오.",
+      projectMissing: "클라우드에 이 프로젝트가 없습니다. 목록을 새로 고치십시오.",
+      local: "로컬 저장소에 쓸 수 없습니다. 폴더 권한과 남은 공간을 확인하십시오.",
     },
   },
   cloudBackup: {

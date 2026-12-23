@@ -1,6 +1,7 @@
 use serde_json::{json, Value};
 use std::{process::Stdio, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_dialog::DialogExt;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::Command,
@@ -54,7 +55,12 @@ pub async fn cloud_sync_request(
         .to_owned();
     if !matches!(
         operation.as_str(),
-        "test" | "sync_settings" | "sync_project" | "sync_all"
+        "test"
+            | "sync_settings"
+            | "sync_project"
+            | "sync_all"
+            | "list_projects"
+            | "download_project"
     ) {
         return Err("SYNC_CONFIG".into());
     }
@@ -80,8 +86,10 @@ pub async fn cloud_sync_request(
         request["passphrase"] = json!(passphrase);
     }
 
-    if matches!(operation.as_str(), "sync_project" | "sync_all")
-        && request.get("projectPath").is_some_and(Value::is_string)
+    if matches!(
+        operation.as_str(),
+        "sync_project" | "sync_all" | "list_projects"
+    ) && request.get("projectPath").is_some_and(Value::is_string)
     {
         let expected = request
             .get("projectPath")
@@ -104,6 +112,35 @@ pub async fn cloud_sync_request(
             return Err("SYNC_PROJECT".into());
         }
         request["projectPath"] = json!(root.to_string_lossy());
+    }
+
+    if operation == "download_project" {
+        // The user picks the parent folder here, so the page never supplies a path to write to.
+        let start = match request.get("defaultDirectory").and_then(Value::as_str) {
+            Some(directory) => tokio::fs::metadata(directory)
+                .await
+                .is_ok_and(|metadata| metadata.is_dir())
+                .then(|| std::path::PathBuf::from(directory)),
+            None => None,
+        };
+        let dialog_app = app.clone();
+        let destination = tauri::async_runtime::spawn_blocking(move || {
+            let dialog = dialog_app.dialog().file();
+            match start {
+                Some(directory) => dialog.set_directory(directory),
+                None => dialog,
+            }
+            .blocking_pick_folder()
+        })
+        .await
+        .map_err(|_| "SYNC_LOCAL")?;
+        let Some(destination) = destination else {
+            return Ok(Value::Null);
+        };
+        request["destination"] = json!(destination
+            .into_path()
+            .map_err(|_| "SYNC_LOCAL")?
+            .to_string_lossy());
     }
 
     let directory = app.path().app_data_dir().map_err(|_| "SYNC_LOCAL")?;

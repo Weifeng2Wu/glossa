@@ -166,6 +166,7 @@ import { appStorage } from "@/lib/storage/app-storage";
 import { useTauriDaemon } from "@/lib/tauri";
 import { type ResizablePanel, usePanelResize } from "@/lib/use-panel-resize";
 import type { EditorSelection, PdfExcerpt, SelectionAttachment } from "@/types/editor-selection";
+import { useRefreshedSettings } from "./use-refreshed-settings";
 
 type SettingsTab = "general" | "library" | "agent" | "memory" | "translation" | "skills";
 
@@ -236,6 +237,7 @@ export default function EditorPage() {
   const { t } = useI18n();
   const recentProjects = useRecentProjects();
   const projectsRoot = useProjectsRoot();
+  useRefreshedSettings();
   const [newProjectDialog, setNewProjectDialog] = useState(false);
   const resize = usePanelResize();
   // ── Shell layout ──────────────────────────────────────────────────────────
@@ -2136,6 +2138,11 @@ export default function EditorPage() {
       {settingsOpen && (
         <SettingsPage
           cloudBackup={cloudBackup}
+          projectsRoot={projectsRoot.root}
+          onOpenProject={(path) => {
+            setSettingsTab(null);
+            void changeWorkspace(path).then(() => projectsRoot.refresh());
+          }}
           gitSync={{
             projectPath,
             status: daemon.gitStatus,

@@ -14,6 +14,7 @@ import {
   encryptBytes,
   encryptText,
   isSyncableSettingKey,
+  projectFolderName,
   runCloudSync,
   safeRelativePath,
   shouldIgnoreProjectFile,
@@ -363,4 +364,106 @@ test("project sync exclusion rules skip ML weights, archives, LaTeX aux, and opt
     }),
     true,
   );
+});
+
+test("a device's first sync follows the cloud, and keeps list entries from both sides", async () => {
+  freshServer();
+  const memory = "glossa-agent-memory-global-v1";
+  const a = await device(OWNER_TOKEN);
+  a.setSetting("theme", "nord");
+  a.setSetting(memory, JSON.stringify([{ id: "m1", title: "from A" }]));
+  await a.sync({ syncProject: false });
+
+  // B is started later, so its default theme is newer than A's choice.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const b = await device(OWNER_TOKEN);
+  b.setSetting("theme", "light");
+  b.setSetting("glossa-locale", "ko");
+  b.setSetting(memory, JSON.stringify([{ id: "m2", title: "from B" }]));
+  await b.sync({ syncProject: false });
+  assert.equal(b.getSetting("theme"), "nord");
+  assert.equal(b.getSetting("glossa-locale"), "ko");
+
+  await a.sync({ syncProject: false });
+  assert.equal(a.getSetting("theme"), "nord");
+  assert.equal(a.getSetting("glossa-locale"), "ko");
+  for (const side of [a, b]) {
+    const ids = JSON.parse(side.getSetting(memory)).map((item) => item.id);
+    assert.deepEqual(ids, ["m1", "m2"]);
+  }
+
+  // Afterwards B's own changes win again.
+  b.setSetting("theme", "dracula");
+  await b.sync({ syncProject: false });
+  await a.sync({ syncProject: false });
+  assert.equal(a.getSetting("theme"), "dracula");
+  assert.equal((await b.sync({ syncProject: false })).settings.pushed, 0);
+});
+
+test("a listed cloud project downloads into a new folder, on any device", async () => {
+  freshServer();
+  const a = await device(OWNER_TOKEN, { projectName: "thesis" });
+  await a.write("ch1.md", "# One");
+  await a.write("papers/p.pdf", "%PDF");
+  await a.sync({ syncSettings: false });
+
+  const b = await device(OWNER_TOKEN, { projectName: "other" });
+  const listed = await b.sync({ type: "list_projects" });
+  assert.equal(listed.currentProjectId, null);
+  assert.deepEqual(
+    listed.projects.map((p) => [p.name, p.fileCount]),
+    [["thesis", 2]],
+  );
+  const { projectId } = listed.projects[0];
+  const own = await a.sync({ type: "list_projects" });
+  assert.equal(own.currentProjectId, projectId);
+
+  // The first device already synced this project elsewhere: that must not read as deletions.
+  for (const side of [a, b]) {
+    const destination = path.join(path.dirname(side.project), "downloads");
+    await mkdir(destination);
+    const { project } = await side.sync({ type: "download_project", destination, projectId });
+    assert.equal(project.downloaded, 2);
+    assert.equal(project.path, path.join(destination, "thesis"));
+    assert.equal(await readFile(path.join(project.path, "ch1.md"), "utf8"), "# One");
+    await assert.rejects(
+      side.sync({ type: "download_project", destination, projectId }),
+      /SYNC_FOLDER_EXISTS/,
+    );
+
+    // The copy syncs like any other folder afterwards.
+    const next = await side.sync({ projectPath: project.path, syncSettings: false });
+    assert.equal(next.project.uploaded + next.project.downloaded + next.project.deleted, 0);
+    assert.equal(next.project.totalFiles, 2);
+  }
+  const original = await a.sync({ syncSettings: false });
+  assert.equal(original.project.deleted, 0);
+  assert.equal(existsSync(a.file("ch1.md")), true);
+
+  await assert.rejects(
+    b.sync({ type: "download_project", destination: scratch, projectId: "proj_missing" }),
+    /SYNC_PROJECT_MISSING/,
+  );
+});
+
+test("an emptied folder of the same name restores the project instead of clearing the cloud", async () => {
+  freshServer();
+  const a = await device(OWNER_TOKEN, { projectName: "thesis" });
+  await a.write("ch1.md", "# One");
+  const first = await a.sync({ syncSettings: false });
+  assert.equal(first.project.created, true);
+  await rm(a.project, { recursive: true });
+  await mkdir(a.project);
+  const again = await a.sync({ syncSettings: false });
+  assert.equal(again.project.adopted, true);
+  assert.equal(again.project.downloaded, 1);
+  assert.equal(await a.read("ch1.md"), "# One");
+});
+
+test("folder names for downloaded projects are safe on every platform", () => {
+  assert.equal(projectFolderName("论文 v2"), "论文 v2");
+  assert.equal(projectFolderName("../../etc"), "-..-etc");
+  assert.equal(projectFolderName("a:b?"), "a-b-");
+  assert.equal(projectFolderName("con"), "_con");
+  assert.equal(projectFolderName(" .. "), "project");
 });

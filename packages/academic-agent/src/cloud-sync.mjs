@@ -532,6 +532,33 @@ async function resolveKeyring({ api, state, changes, passphrase, legacy }) {
 
 const textHash = (value) => sha256Hex(Buffer.from(value, "utf8"));
 
+/** Settings that are lists of the user's own entries, and the field that identifies an entry. */
+function listIdentity(key) {
+  if (key === "glossa-agent-memory-global-v1") return "id";
+  if (key.startsWith("glossa-agent-memory-project-v1:")) return "id";
+  if (key.startsWith("glossa-library-feeds-v1:")) return "id";
+  if (key.startsWith("glossa-library-searches-v1:")) return "name";
+  return null;
+}
+
+/**
+ * On a device's first sync there is no common base, so timestamps only say which device was
+ * started last. Preferences then follow the cloud; lists keep the entries of both sides.
+ */
+function firstSyncValue(key, localValue, remoteValue) {
+  const field = listIdentity(key);
+  if (!field) return remoteValue;
+  try {
+    const [mine, theirs] = [JSON.parse(localValue), JSON.parse(remoteValue)];
+    if (!Array.isArray(mine) || !Array.isArray(theirs)) return remoteValue;
+    const known = new Set(theirs.map((item) => item?.[field]));
+    const extra = mine.filter((item) => item?.[field] && !known.has(item[field]));
+    return extra.length ? JSON.stringify([...theirs, ...extra]) : remoteValue;
+  } catch {
+    return remoteValue;
+  }
+}
+
 async function syncSettings({ api, db, keyring, state, changes, now = Date.now() }) {
   const local = new Map(
     db.db
@@ -541,6 +568,7 @@ async function syncSettings({ api, db, keyring, state, changes, now = Date.now()
       .map((row) => [row.key, { value: row.value, updatedAt: Number(row.updated_at) || now }]),
   );
   const base = state.settings ?? {};
+  const firstSync = Object.keys(base).length === 0;
   const nextBase = { ...base };
   const applies = [];
   const pushes = [];
@@ -575,6 +603,15 @@ async function syncSettings({ api, db, keyring, state, changes, now = Date.now()
     if (lHash === rHash) {
       if (lHash === null) delete nextBase[key];
       else nextBase[key] = { hash: lHash };
+      continue;
+    }
+    if (firstSync && l && r && r.value !== null) {
+      const value = firstSyncValue(key, l.value, r.value);
+      const hash = textHash(value);
+      if (hash !== lHash) applies.push([key, value]);
+      if (hash !== rHash) {
+        pushes.push({ key, value, updatedAt: Math.max(now, r.updatedAt + 1) });
+      }
       continue;
     }
     const localWins =
@@ -693,15 +730,52 @@ async function writeProjectId(root, id) {
  */
 async function resolveProjectId(api, root, name) {
   const existing = await readProjectId(root);
-  if (existing) return { projectId: existing, adopted: false };
-  const { body } = await api.json("/v1/sync/projects");
-  const matches = (Array.isArray(body.projects) ? body.projects : []).filter(
-    (p) => p?.name === name && PROJECT_ID_RE.test(p.projectId ?? ""),
-  );
+  if (existing) return { projectId: existing, adopted: false, created: false };
+  const matches = (await listProjects(api)).filter((p) => p.name === name);
   const projectId =
     matches.length === 1 ? matches[0].projectId : `proj_${randomBytes(12).toString("hex")}`;
   await writeProjectId(root, projectId);
-  return { projectId, adopted: matches.length === 1 };
+  return { projectId, adopted: matches.length === 1, created: matches.length !== 1 };
+}
+
+async function listProjects(api) {
+  const { body } = await api.json("/v1/sync/projects");
+  return (Array.isArray(body.projects) ? body.projects : []).filter(
+    (p) => typeof p?.name === "string" && PROJECT_ID_RE.test(p.projectId ?? ""),
+  );
+}
+
+/** One spelling per folder: Rust passes `\\?\` paths and Windows ignores case. */
+function folderKey(root) {
+  if (process.platform !== "win32") return root;
+  return root
+    .replace(/^\\\\\?\\UNC\\/i, "\\\\")
+    .replace(/^\\\\\?\\/, "")
+    .toLowerCase();
+}
+
+/**
+ * The state of the last sync describes one folder, so it is kept per folder: used for another
+ * copy of the project, it would read files missing there as deletions. A folder without state
+ * merges with the cloud and loses nothing. Older versions saved one state per project.
+ */
+function readProjectState(db, scope, root) {
+  return (
+    readRecord(db, "cloud-sync-project", JSON.stringify([...scope, folderKey(root)])) ??
+    readRecord(db, "cloud-sync-project", JSON.stringify(scope))
+  );
+}
+
+/** A folder name for a cloud project that is valid on every platform. */
+export function projectFolderName(name) {
+  const cleaned = name
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is removed.
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-")
+    .replace(/^[. ]+|[. ]+$/g, "")
+    .slice(0, 120)
+    .trimEnd();
+  if (!cleaned) return "project";
+  return WINDOWS_RESERVED.test(cleaned) ? `_${cleaned}` : cleaned;
 }
 
 function parseGlossaIgnore(text) {
@@ -857,12 +931,15 @@ async function syncProjectOnce({
   keyring,
   root,
   projectId,
-  stateKey,
+  scope,
+  fresh,
+  pullOnly = false,
   emit,
   includePdfs = true,
   maxFileSizeBytes = MAX_BLOB_BYTES - 64,
 }) {
-  const saved = readRecord(db, "cloud-sync-project", stateKey) ?? {};
+  // A folder that just received its ID has never been synced, whatever an earlier folder did.
+  const saved = (fresh ? null : readProjectState(db, scope, root)) ?? {};
   const base = saved.files ?? {};
   // Cache of "this file, at this size and mtime, seals to this hash" for the current key.
   const cache = saved.cacheMode === keyring.mode ? (saved.cache ?? {}) : {};
@@ -1058,23 +1135,27 @@ async function syncProjectOnce({
 
   emit("commit", 0, 1, 96);
   const files = [...merged.values(), ...carried].map(({ full: _full, ...entry }) => entry);
-  const commit = await api.json(
-    `/v1/sync/projects/${encodeURIComponent(projectId)}/manifest`,
-    {
-      method: "POST",
-      body: JSON.stringify({
-        name: path.basename(root),
-        baseRevision: Number(remote.revision) || 0,
-        encrypted: keyring.encrypted,
-        files,
-      }),
-    },
-    { allow: [409] },
-  );
-  if (commit.status === 409) return { retry: true };
+  let revision = Number(remote.revision) || 0;
+  if (!pullOnly) {
+    const commit = await api.json(
+      `/v1/sync/projects/${encodeURIComponent(projectId)}/manifest`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          name: path.basename(root),
+          baseRevision: revision,
+          encrypted: keyring.encrypted,
+          files,
+        }),
+      },
+      { allow: [409] },
+    );
+    if (commit.status === 409) return { retry: true };
+    revision = commit.body.revision;
+  }
 
-  writeRecord(db, "cloud-sync-project", stateKey, {
-    revision: commit.body.revision,
+  writeRecord(db, "cloud-sync-project", JSON.stringify([...scope, folderKey(root)]), {
+    revision,
     files: nextBase,
     cacheMode: keyring.mode,
     cache: nextCache,
@@ -1083,7 +1164,7 @@ async function syncProjectOnce({
     retry: false,
     result: {
       projectId,
-      revision: commit.body.revision,
+      revision,
       uploaded,
       downloaded,
       deleted: trash.length,
@@ -1108,8 +1189,8 @@ async function syncProject({
 }) {
   if (!projectPath) throw new Error("SYNC_PROJECT");
   const root = await realpath(projectPath);
-  const { projectId, adopted } = await resolveProjectId(api, root, path.basename(root));
-  const stateKey = JSON.stringify([baseUrl, userId, projectId]);
+  const { projectId, adopted, created } = await resolveProjectId(api, root, path.basename(root));
+  const scope = [baseUrl, userId, projectId];
   for (let attempt = 0; attempt < COMMIT_ATTEMPTS; attempt += 1) {
     const outcome = await syncProjectOnce({
       api,
@@ -1117,14 +1198,64 @@ async function syncProject({
       keyring,
       root,
       projectId,
-      stateKey,
+      scope,
+      fresh: adopted || created,
       emit,
       includePdfs,
       maxFileSizeBytes,
     });
-    if (!outcome.retry) return { ...outcome.result, adopted };
+    if (!outcome.retry) {
+      // The folder has its own state now; the record without a folder would only go stale.
+      db.db
+        .prepare("DELETE FROM app_records WHERE namespace = ? AND key = ?")
+        .run("cloud-sync-project", JSON.stringify(scope));
+      return { ...outcome.result, adopted, created };
+    }
   }
   throw new Error("SYNC_BUSY_PROJECT");
+}
+
+/** Downloads a cloud project into a new folder inside `destination`. The cloud is not changed. */
+async function downloadProject({
+  api,
+  db,
+  keyring,
+  destination,
+  projectId,
+  baseUrl,
+  userId,
+  emit,
+}) {
+  if (typeof destination !== "string" || !path.isAbsolute(destination)) {
+    throw new Error("SYNC_LOCAL");
+  }
+  const project = (await listProjects(api)).find((p) => p.projectId === projectId);
+  if (!project) throw new Error("SYNC_PROJECT_MISSING");
+  const target = path.join(await realpath(destination), projectFolderName(project.name));
+  try {
+    await mkdir(target);
+  } catch (error) {
+    throw new Error(error?.code === "EEXIST" ? "SYNC_FOLDER_EXISTS" : "SYNC_LOCAL");
+  }
+  try {
+    const root = await realpath(target);
+    await writeProjectId(root, projectId);
+    const { result } = await syncProjectOnce({
+      api,
+      db,
+      keyring,
+      root,
+      projectId,
+      scope: [baseUrl, userId, projectId],
+      fresh: true,
+      pullOnly: true,
+      emit,
+    });
+    return { ...result, path: target };
+  } catch (error) {
+    await rm(target, { recursive: true, force: true }); // Created above; a retry starts clean.
+    throw error;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1150,13 +1281,27 @@ export async function runCloudSync(request, databaseFile, { onProgress = stderrP
     const me = token ? (await api.json("/v1/auth/me")).body : null;
     return { ok: true, health, me };
   }
-  if (!["sync_settings", "sync_project", "sync_all"].includes(request.type)) {
+  if (
+    !["sync_settings", "sync_project", "sync_all", "list_projects", "download_project"].includes(
+      request.type,
+    )
+  ) {
     throw new Error("SYNC_CONFIG");
   }
   if (!token) throw new Error("SYNC_UNAUTHORIZED");
+  if (request.type === "list_projects") {
+    return {
+      ok: true,
+      projects: await listProjects(api),
+      currentProjectId: request.projectPath ? await readProjectId(request.projectPath) : null,
+    };
+  }
 
-  const wantSettings = request.type !== "sync_project" && request.syncSettings !== false;
+  const download = request.type === "download_project";
+  const wantSettings =
+    !download && request.type !== "sync_project" && request.syncSettings !== false;
   const wantProject =
+    !download &&
     request.type !== "sync_settings" &&
     request.syncProject !== false &&
     Boolean(request.projectPath);
@@ -1186,7 +1331,22 @@ export async function runCloudSync(request, databaseFile, { onProgress = stderrP
       state.cursor = pulled.cursor;
     }
     writeRecord(db, "cloud-sync", stateKey, state);
-    onProgress("settings", 1, 1, wantProject ? 15 : 95);
+    onProgress("settings", 1, 1, wantProject || download ? 15 : 95);
+
+    if (download) {
+      const project = await downloadProject({
+        api,
+        db,
+        keyring,
+        destination: request.destination,
+        projectId: request.projectId,
+        baseUrl,
+        userId: me.userId,
+        emit: onProgress,
+      });
+      onProgress("done", 1, 1, 100);
+      return { ok: true, settings: null, project };
+    }
 
     const includePdfs = request.syncPdfs !== false;
     const rawMaxMb =

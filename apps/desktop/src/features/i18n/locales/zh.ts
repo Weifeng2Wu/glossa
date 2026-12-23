@@ -61,6 +61,23 @@ export const zh: TranslationDictionary = {
     failed: "同步失败：{error}",
     conflictsSummary: "{count} 个冲突文件已并排保留",
     deletedSummary: "其他设备删除的 {count} 个文件已移到 .glossa/sync-trash",
+    createdSummary: "已为此文件夹新建云端项目；如需已有项目，请从下方列表下载",
+    projectOffSummary: "项目文件未同步（已关闭）",
+    projectOffHint:
+      "项目文件同步已关闭：“立即同步”只会同步设置与共享记忆，不会上传或下载项目文件。",
+    noProjectHint: "当前没有打开项目，只会同步设置。打开项目后才能同步其中的文件。",
+    projects: {
+      title: "云端项目",
+      hint: "把账号中的项目下载到本机的新文件夹。",
+      show: "查看项目",
+      refresh: "刷新",
+      empty: "云端还没有项目。请先在存有文件的设备上同步项目。",
+      details: "{count} 个文件 · {size} · 更新于 {date}",
+      download: "下载…",
+      downloadNamed: "下载 {name}",
+      downloaded: "已下载 {count} 个文件到 {path}",
+      open: "打开项目",
+    },
     skippedSummary: "{count} 项在本机无法解密",
     errors: {
       passphraseRequired: "该账号的数据已端到端加密，请输入其他设备上使用的同步密码。",
@@ -73,6 +90,9 @@ export const zh: TranslationDictionary = {
       busyProject: "其他设备正在频繁更新该项目，请稍后再同步。",
       fileChanged: "有文件在上传过程中被修改，请重新同步。",
       corruptBlob: "从服务器下载的文件已损坏，请重新同步。",
+      folderExists: "该位置已有与项目同名的文件夹，请选择其他位置。",
+      projectMissing: "云端已没有这个项目，请刷新列表。",
+      local: "无法写入本地存储，请检查文件夹权限和剩余空间。",
     },
   },
   cloudBackup: {

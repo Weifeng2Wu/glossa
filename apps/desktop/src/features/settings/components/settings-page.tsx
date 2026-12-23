@@ -47,6 +47,7 @@ import {
 } from "@/features/onboarding/lib/quick-start-state";
 import { WritingChecksSettings } from "@/features/writing-checks";
 import { INSTANT_TRANSITION } from "@/lib/layout";
+import { onStorageRefreshed } from "@/lib/storage/app-storage";
 import {
   DEFAULT_EDITOR_SETTINGS,
   defaultSettingsFor,
@@ -98,6 +99,9 @@ type SettingsCategory = Exclude<SettingsTabId, "editor">;
 export interface SettingsPageProps {
   cloudBackup?: CloudBackupController;
   gitSync?: GitSyncController;
+  /** Where the folder dialog starts when a cloud project is downloaded. */
+  projectsRoot?: string | null;
+  onOpenProject?: (path: string) => void;
   quickStart?: {
     step: number;
     saveError: boolean;
@@ -179,6 +183,8 @@ const RESET_COPY = {
 export function SettingsPage({
   gitSync,
   cloudBackup,
+  projectsRoot,
+  onOpenProject,
   quickStart,
   onOpenQuickStart,
   onClose,
@@ -204,6 +210,10 @@ export function SettingsPage({
   const [searchQuery, setSearchQuery] = useState("");
   const [confirmRestore, setConfirmRestore] = useState(false);
   const [citationStyle, setCitationStyle] = useState(storedStyle);
+  useEffect(
+    () => onStorageRefreshed("glossa-export-style-v1", () => setCitationStyle(storedStyle())),
+    [],
+  );
   const guide = quickStart ? GUIDE[quickStart.step] : undefined;
   const currentTab = guide?.tab ?? activeTab;
   const activeSyncSubTab = guide?.tab === "sync" && guide.anchor === "github" ? "git" : syncSubTab;
@@ -757,7 +767,13 @@ export function SettingsPage({
       tab: "sync",
       title: t("cloudSync.title"),
       terms: ["Cloudflare", "Worker", "D1", "R2", "E2EE", t("cloudSync.title")],
-      render: () => <CloudSyncSettings projectPath={gitSync?.projectPath} />,
+      render: () => (
+        <CloudSyncSettings
+          projectPath={gitSync?.projectPath}
+          projectsRoot={projectsRoot}
+          onOpenProject={onOpenProject}
+        />
+      ),
     },
     {
       id: "git",

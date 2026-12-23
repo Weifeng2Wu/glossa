@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { appStorage } from "@/lib/storage/app-storage";
+import { appStorage, onStorageRefreshed } from "@/lib/storage/app-storage";
 import { resolveInitialLocale } from "./locale-detection";
 import { en } from "./locales/en";
 import { ko } from "./locales/ko";
@@ -99,6 +99,17 @@ export function I18nProvider({
     return () => {
       active = false;
     };
+  }, [pinned]);
+
+  useEffect(() => {
+    if (pinned) return;
+    return onStorageRefreshed(LOCALE_STORAGE_KEY, () => {
+      const saved = appStorage.getItem(LOCALE_STORAGE_KEY);
+      const next = LOCALES.find((info) => info.id === saved);
+      if (!next) return;
+      manuallySelected.current = true;
+      setLocaleState(next.id);
+    });
   }, [pinned]);
 
   const setLocale = useCallback((newLocale: Locale) => {

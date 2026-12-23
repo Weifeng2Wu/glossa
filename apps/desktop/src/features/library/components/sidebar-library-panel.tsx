@@ -33,7 +33,7 @@ import { useI18n } from "@/features/i18n";
 import { shortcutLabel } from "@/features/settings";
 import { eventRow, isMenuKey, listRows, moveRowFocus, typedCharacter } from "@/lib/list-navigation";
 import { pathSync } from "@/lib/path";
-import { appStorage } from "@/lib/storage/app-storage";
+import { appStorage, onStorageRefreshed } from "@/lib/storage/app-storage";
 import {
   EMPTY_FILTER,
   LIBRARY_SORT_STORAGE_KEY,
@@ -150,6 +150,17 @@ export function LibrarySidebarPanel({
     setSearches(projectPath ? storedSearches(projectPath) : []);
     setFilter(EMPTY_FILTER);
   }, [projectPath]);
+  useEffect(
+    () => onStorageRefreshed(LIBRARY_SORT_STORAGE_KEY, () => setOrder(storedSortOrder())),
+    [],
+  );
+  useEffect(
+    () =>
+      onStorageRefreshed("glossa-library-searches-v1:", () =>
+        setSearches(projectPath ? storedSearches(projectPath) : []),
+      ),
+    [projectPath],
+  );
   useEffect(() => {
     if (openRequest?.dialog === "discover") setDiscoverOpen(true);
     if (openRequest?.dialog === "health") setHealthOpen(true);

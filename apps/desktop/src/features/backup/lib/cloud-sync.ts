@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { appStorage } from "@/lib/storage/app-storage";
+import { appStorage, flushAppStorage, refreshAppStorage } from "@/lib/storage/app-storage";
 
 export const CLOUD_SYNC_STORAGE_KEY = "glossa-cloud-sync-v1";
 export const OFFICIAL_SYNC_URL = "https://sync.wik.im";
@@ -83,9 +83,27 @@ export type CloudSyncRunResult = {
     undecryptable?: number;
     /** Whether this folder joined an existing cloud project of the same name. */
     adopted?: boolean;
+    /** Whether a new cloud project was created for this folder. */
+    created?: boolean;
+    /** The new local folder, for a downloaded project. */
+    path?: string;
     totalFiles: number;
     encrypted: boolean;
   } | null;
+};
+
+export type CloudProject = {
+  projectId: string;
+  name: string;
+  fileCount: number;
+  totalBytes: number;
+  updatedAt: number;
+};
+
+export type CloudProjectList = {
+  projects: CloudProject[];
+  /** The cloud project the open folder belongs to, if it has been synced. */
+  currentProjectId: string | null;
 };
 
 export function normalizeCloudSyncUrl(raw: string): string {
@@ -199,7 +217,39 @@ export function testCloudSync(workerUrl: string): Promise<CloudSyncTestResult> {
   });
 }
 
-export function runCloudSyncNow(args: {
+export function listCloudProjects(
+  workerUrl: string,
+  projectPath?: string | null,
+): Promise<CloudProjectList> {
+  return invoke<CloudProjectList>("cloud_sync_request", {
+    request: {
+      type: "list_projects",
+      workerUrl: normalizeCloudSyncUrl(workerUrl),
+      ...(projectPath ? { projectPath } : {}),
+    },
+  });
+}
+
+/**
+ * Downloads a cloud project into a new folder inside a parent the user picks in a native dialog.
+ * Resolves to `null` when the dialog is cancelled.
+ */
+export function downloadCloudProject(
+  workerUrl: string,
+  projectId: string,
+  defaultDirectory?: string | null,
+): Promise<CloudSyncRunResult | null> {
+  return invoke<CloudSyncRunResult | null>("cloud_sync_request", {
+    request: {
+      type: "download_project",
+      workerUrl: normalizeCloudSyncUrl(workerUrl),
+      projectId,
+      ...(defaultDirectory ? { defaultDirectory } : {}),
+    },
+  });
+}
+
+export async function runCloudSyncNow(args: {
   workerUrl: string;
   projectPath?: string | null;
   syncSettings: boolean;
@@ -207,7 +257,9 @@ export function runCloudSyncNow(args: {
   syncPdfs?: boolean;
   maxFileSizeMb?: number;
 }): Promise<CloudSyncRunResult> {
-  return invoke<CloudSyncRunResult>("cloud_sync_request", {
+  // The sync reads and writes the database directly: save edits first, then show what arrived.
+  await flushAppStorage();
+  const sync = invoke<CloudSyncRunResult>("cloud_sync_request", {
     request: {
       type: "sync_all",
       workerUrl: normalizeCloudSyncUrl(args.workerUrl),
@@ -218,4 +270,12 @@ export function runCloudSyncNow(args: {
       ...(typeof args.maxFileSizeMb === "number" ? { maxFileSizeMb: args.maxFileSizeMb } : {}),
     },
   });
+  try {
+    return await sync;
+  } finally {
+    // Settings may have arrived even when the project part failed.
+    await refreshAppStorage().catch((error: unknown) => {
+      console.warn("Could not reload synced settings:", error);
+    });
+  }
 }

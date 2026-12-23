@@ -7,7 +7,7 @@ import {
   GIT_AUTO_BACKUP_INTERVALS,
 } from "@/features/settings/lib/editor-settings";
 import { useThemeMode } from "@/features/settings/lib/theme";
-import { appStorage } from "@/lib/storage/app-storage";
+import { appStorage, onStorageRefreshed } from "@/lib/storage/app-storage";
 import { resolveFontFamily } from "./font-stacks";
 
 const STORAGE_KEY = "editor-settings";
@@ -114,24 +114,27 @@ export function migrateSettings(parsed: Record<string, unknown>): EditorSettings
   return settings as EditorSettings;
 }
 
+function readSettings(): EditorSettings {
+  if (typeof window === "undefined") {
+    return DEFAULT_EDITOR_SETTINGS;
+  }
+  try {
+    const saved = appStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      return migrateSettings(parsed);
+    }
+  } catch {
+    // Ignore parse errors
+  }
+  return DEFAULT_EDITOR_SETTINGS;
+}
+
 export function useEditorSettings(enabled = true) {
   const themeMode = useThemeMode();
 
-  const [settings, setSettings] = useState<EditorSettings>(() => {
-    if (typeof window === "undefined") {
-      return DEFAULT_EDITOR_SETTINGS;
-    }
-    try {
-      const saved = appStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        return migrateSettings(parsed);
-      }
-    } catch {
-      // Ignore parse errors
-    }
-    return DEFAULT_EDITOR_SETTINGS;
-  });
+  const [settings, setSettings] = useState<EditorSettings>(readSettings);
+  useEffect(() => onStorageRefreshed(STORAGE_KEY, () => setSettings(readSettings())), []);
 
   // Derive editor theme from app theme
   const editorTheme: EditorTheme = themeMode === "dark" ? "one-dark" : "one-light";

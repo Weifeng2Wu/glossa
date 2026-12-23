@@ -10,6 +10,7 @@ import {
   discardPendingStorage,
   flushAppStorage,
   initializeAppStorage,
+  onStorageRefreshed,
 } from "./app-storage";
 
 type StorageCopy = {
@@ -94,6 +95,14 @@ export function StorageThemeSync() {
   useEffect(() => {
     if (themeReady && theme) appStorage.setItem("theme", theme);
   }, [theme, themeReady]);
+  useEffect(
+    () =>
+      onStorageRefreshed("theme", () => {
+        const saved = appStorage.getItem("theme");
+        if (saved) setTheme(saved);
+      }),
+    [setTheme],
+  );
   return null;
 }
 

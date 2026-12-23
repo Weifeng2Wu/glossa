@@ -60,6 +60,25 @@ export const en = {
     failed: "Sync failed: {error}",
     conflictsSummary: "{count} conflicting files kept side by side",
     deletedSummary: "{count} files removed elsewhere moved to .glossa/sync-trash",
+    createdSummary:
+      "A new cloud project was created for this folder. To get an existing one, download it from the list below",
+    projectOffSummary: "Project files not synced (turned off)",
+    projectOffHint:
+      "Project file sync is off: “Sync now” syncs settings and shared memory only. No project files are uploaded or downloaded.",
+    noProjectHint:
+      "No project is open, so only settings are synced. Open a project to sync its files.",
+    projects: {
+      title: "Cloud projects",
+      hint: "Download a project from your account into a new folder on this device.",
+      show: "Show projects",
+      refresh: "Refresh",
+      empty: "No projects in the cloud yet. Sync a project from the device that has its files.",
+      details: "{count} files · {size} · updated {date}",
+      download: "Download…",
+      downloadNamed: "Download {name}",
+      downloaded: "Downloaded {count} files to {path}",
+      open: "Open project",
+    },
     skippedSummary: "{count} items could not be decrypted on this device",
     errors: {
       passphraseRequired:
@@ -73,6 +92,10 @@ export const en = {
       busyProject: "Another device kept updating this project. Sync again in a moment.",
       fileChanged: "A file changed while it was being uploaded. Sync again.",
       corruptBlob: "A file downloaded from the server was damaged. Sync again.",
+      folderExists:
+        "That location already has a folder with this project's name. Choose another location.",
+      projectMissing: "This project is no longer in the cloud. Refresh the list.",
+      local: "Could not write to local storage. Check the folder's permissions and free space.",
     },
   },
   cloudBackup: {

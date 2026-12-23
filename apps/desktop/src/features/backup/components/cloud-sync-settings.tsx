@@ -14,15 +14,18 @@ import {
 import { useEffect, useId, useState } from "react";
 import { SettingsSection } from "@/components/ui/settings-section";
 import { Spinner } from "@/components/ui/spinner";
-import { type TranslationKey, useI18n } from "@/features/i18n";
+import { formatDateTime, type TranslationKey, useI18n } from "@/features/i18n";
 import {
+  type CloudProjectList,
   type CloudSyncConfig,
   type CloudSyncProgress,
   type CloudSyncServerMode,
   clearSyncPassphrase,
   clearSyncToken,
   DEPLOY_WORKER_URL,
+  downloadCloudProject,
   effectiveWorkerUrl,
+  listCloudProjects,
   OFFICIAL_SYNC_URL,
   readCloudSyncConfig,
   readSyncCredentialsStatus,
@@ -37,6 +40,9 @@ import {
 
 type Props = {
   projectPath?: string | null;
+  /** Where the folder dialog starts; the user still picks the parent folder. */
+  projectsRoot?: string | null;
+  onOpenProject?: (path: string) => void;
 };
 
 function formatBytes(bytes: number): string {
@@ -57,11 +63,14 @@ const SYNC_ERRORS: Record<string, TranslationKey> = {
   SYNC_BUSY_PROJECT: "cloudSync.errors.busyProject",
   SYNC_FILE_CHANGED: "cloudSync.errors.fileChanged",
   SYNC_CORRUPT_BLOB: "cloudSync.errors.corruptBlob",
+  SYNC_FOLDER_EXISTS: "cloudSync.errors.folderExists",
+  SYNC_PROJECT_MISSING: "cloudSync.errors.projectMissing",
+  SYNC_LOCAL: "cloudSync.errors.local",
 };
 
 /** Cloudflare Workers + D1 + R2 sync settings supporting both Self-hosted and Official hosted servers, with optional E2EE. */
-export function CloudSyncSettings({ projectPath }: Props) {
-  const { t } = useI18n();
+export function CloudSyncSettings({ projectPath, projectsRoot, onOpenProject }: Props) {
+  const { t, locale } = useI18n();
   const syncErrorText = (error: unknown) => {
     const code = /SYNC_[A-Z_]+/.exec(String(error))?.[0];
     const known = code ? SYNC_ERRORS[code] : undefined;
@@ -77,13 +86,16 @@ export function CloudSyncSettings({ projectPath }: Props) {
   const [showPassword, setShowPassword] = useState(false);
   const [revealedPassword, setRevealedPassword] = useState<string | null>(null);
   const [creds, setCreds] = useState({ hasToken: false, hasPassphrase: false });
-  const [busy, setBusy] = useState<"test" | "sync" | null>(null);
+  const [busy, setBusy] = useState<"test" | "sync" | "list" | "download" | null>(null);
+  const [cloud, setCloud] = useState<CloudProjectList | null>(null);
+  const [downloadedPath, setDownloadedPath] = useState<string | null>(null);
   const [progress, setProgress] = useState<CloudSyncProgress | null>(null);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   const workerUrl = effectiveWorkerUrl(config);
 
   useEffect(() => {
+    setCloud(null);
     setShowToken(false);
     setRevealedToken(null);
     setShowPassword(false);
@@ -211,6 +223,61 @@ export function CloudSyncSettings({ projectPath }: Props) {
     }
   };
 
+  const followProgress = async () => {
+    const { listen } = await import("@tauri-apps/api/event");
+    return listen<CloudSyncProgress>("cloud-sync-progress", (event) => {
+      if (event.payload && typeof event.payload.percent === "number") {
+        setProgress(event.payload);
+      }
+    });
+  };
+
+  const handleListProjects = async () => {
+    setBusy("list");
+    setStatus(null);
+    try {
+      if (tokenDraft.trim()) {
+        await saveSyncToken(workerUrl, tokenDraft.trim());
+        setTokenDraft("");
+        setCreds(await readSyncCredentialsStatus(workerUrl));
+      }
+      setCloud(await listCloudProjects(workerUrl, projectPath));
+    } catch (error) {
+      setStatus({ ok: false, text: syncErrorText(error) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleDownload = async (projectId: string) => {
+    setBusy("download");
+    setStatus(null);
+    setDownloadedPath(null);
+    let unlisten: (() => void) | null = null;
+    try {
+      unlisten = await followProgress();
+      const res = await downloadCloudProject(workerUrl, projectId, projectsRoot);
+      if (!res?.project?.path) return;
+      const parts = [
+        t("cloudSync.projects.downloaded", {
+          count: res.project.downloaded,
+          path: res.project.path,
+        }),
+      ];
+      if (res.project.undecryptable) {
+        parts.push(t("cloudSync.skippedSummary", { count: res.project.undecryptable }));
+      }
+      setDownloadedPath(res.project.path);
+      setStatus({ ok: true, text: parts.join(" · ") });
+    } catch (error) {
+      setStatus({ ok: false, text: syncErrorText(error) });
+    } finally {
+      unlisten?.();
+      setBusy(null);
+      setProgress(null);
+    }
+  };
+
   const handleSyncNow = async () => {
     if (!workerUrl) {
       setStatus({ ok: false, text: t("cloudSync.urlRequired") });
@@ -219,14 +286,10 @@ export function CloudSyncSettings({ projectPath }: Props) {
     setBusy("sync");
     setProgress({ stage: "settings", current: 0, total: 1, percent: 2 });
     setStatus(null);
+    setDownloadedPath(null);
     let unlisten: (() => void) | null = null;
     try {
-      const { listen } = await import("@tauri-apps/api/event");
-      unlisten = await listen<CloudSyncProgress>("cloud-sync-progress", (event) => {
-        if (event.payload && typeof event.payload.percent === "number") {
-          setProgress(event.payload);
-        }
-      });
+      unlisten = await followProgress();
       if (tokenDraft.trim()) {
         await saveSyncToken(workerUrl, tokenDraft.trim());
         setTokenDraft("");
@@ -264,6 +327,7 @@ export function CloudSyncSettings({ projectPath }: Props) {
             downloaded: res.project.downloaded,
           }),
         );
+        if (res.project.created) parts.push(t("cloudSync.createdSummary"));
         if (res.project.deleted) {
           parts.push(t("cloudSync.deletedSummary", { count: res.project.deleted }));
         }
@@ -271,6 +335,7 @@ export function CloudSyncSettings({ projectPath }: Props) {
           parts.push(t("cloudSync.conflictsSummary", { count: res.project.conflicts }));
         }
       }
+      if (!config.syncProject) parts.push(t("cloudSync.projectOffSummary"));
       const skipped = (res.settings?.skipped ?? 0) + (res.project?.undecryptable ?? 0);
       if (skipped) parts.push(t("cloudSync.skippedSummary", { count: skipped }));
       setStatus({
@@ -531,6 +596,15 @@ export function CloudSyncSettings({ projectPath }: Props) {
             </label>
           </div>
 
+          {!config.syncProject && (
+            <p className="text-[11px] leading-relaxed text-warning">
+              {t("cloudSync.projectOffHint")}
+            </p>
+          )}
+          {config.syncProject && !projectPath && (
+            <p className="text-[11px] leading-relaxed text-muted">{t("cloudSync.noProjectHint")}</p>
+          )}
+
           {config.syncProject && (
             <div className="space-y-1.5 rounded-md border border-border bg-surface-secondary/50 px-3 py-2">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -613,7 +687,7 @@ export function CloudSyncSettings({ projectPath }: Props) {
           )}
         </div>
 
-        {busy === "sync" && progress && (
+        {(busy === "sync" || busy === "download") && progress && (
           <div
             className="space-y-1.5 pt-1"
             role="progressbar"
@@ -649,9 +723,73 @@ export function CloudSyncSettings({ projectPath }: Props) {
             }`}
           >
             {status.ok && <CheckCircleIcon aria-hidden="true" className="size-3.5 shrink-0" />}
-            <span>{status.text}</span>
+            <span className="min-w-0 break-words">{status.text}</span>
           </p>
         )}
+        {downloadedPath && onOpenProject && (
+          <button
+            type="button"
+            className="btn btn-sm btn-secondary"
+            onClick={() => onOpenProject(downloadedPath)}
+          >
+            {t("cloudSync.projects.open")}
+          </button>
+        )}
+
+        {/* Projects stored in the account, for downloading to this device */}
+        <div className="space-y-2 border-t border-border pt-3.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="text-xs font-medium">{t("cloudSync.projects.title")}</h3>
+              <p className="text-[11px] leading-relaxed text-muted">
+                {t("cloudSync.projects.hint")}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={busy !== null || !workerUrl}
+              className="btn btn-sm btn-secondary flex shrink-0 items-center gap-1.5 disabled:opacity-50"
+              onClick={() => void handleListProjects()}
+            >
+              {busy === "list" && <Spinner className="size-3.5" />}
+              {t(cloud ? "cloudSync.projects.refresh" : "cloudSync.projects.show")}
+            </button>
+          </div>
+          {cloud?.projects.length === 0 && (
+            <p className="text-xs text-muted">{t("cloudSync.projects.empty")}</p>
+          )}
+          {cloud && cloud.projects.length > 0 && (
+            <ul className="max-h-72 divide-y divide-border overflow-y-auto">
+              {cloud.projects.map((item) => (
+                <li key={item.projectId} className="flex min-h-12 items-center gap-3 py-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-medium">{item.name}</p>
+                    <p className="text-[11px] text-muted">
+                      {t("cloudSync.projects.details", {
+                        count: item.fileCount,
+                        size: formatBytes(item.totalBytes),
+                        date: formatDateTime(item.updatedAt, locale),
+                      })}
+                    </p>
+                  </div>
+                  {item.projectId === cloud.currentProjectId ? (
+                    <span className="badge shrink-0">{t("cloudBackup.currentProject")}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      aria-label={t("cloudSync.projects.downloadNamed", { name: item.name })}
+                      className="btn btn-sm shrink-0 disabled:opacity-50"
+                      onClick={() => void handleDownload(item.projectId)}
+                    >
+                      {t("cloudSync.projects.download")}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
     </SettingsSection>
   );

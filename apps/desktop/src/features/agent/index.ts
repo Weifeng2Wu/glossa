@@ -35,6 +35,7 @@ export {
   readStoredAgentExpanded,
   writeStoredAgentExpanded,
 } from "./lib/agent-workspace-layout";
+export { MEMORY_CHANGED_EVENT } from "./lib/memory";
 export { type AcademicAgentController, useAcademicAgent } from "./lib/use-academic-agent";
 export { type AgentSelectionController, useAgentSelection } from "./lib/use-agent-selection";
 export type { ExternalAgentController } from "./lib/use-external-agent";

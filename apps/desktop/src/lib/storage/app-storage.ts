@@ -55,6 +55,9 @@ let initialized = false;
 let initializing: Promise<void> | undefined;
 let saving: Promise<void> | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
+/** Keys written while `refreshAppStorage` waits for the database; its answer is older. */
+let touched: Set<string> | undefined;
+const REFRESHED_EVENT = "glossa-storage-refreshed";
 
 export function desktopStorage() {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -137,6 +140,51 @@ export async function flushAppStorage(): Promise<void> {
   if (pending.size) await flushAppStorage();
 }
 
+/**
+ * Re-reads the database after something else wrote to it (Cloud Sync) and announces the keys
+ * whose value changed. Edits made in the meantime win.
+ */
+export async function refreshAppStorage(): Promise<string[]> {
+  if (!desktopStorage() || !initialized) return [];
+  const edited = new Set(pending.keys());
+  touched = edited;
+  try {
+    const { settings } = await storageRequest<{ settings: Record<string, string> }>({
+      type: "bootstrap",
+    });
+    const changed: string[] = [];
+    for (const key of new Set([...cache.keys(), ...Object.keys(settings)])) {
+      const value = settings[key];
+      if (edited.has(key) || !isOwnedStorageKey(key) || cache.get(key) === value) continue;
+      if (value === undefined) cache.delete(key);
+      else cache.set(key, value);
+      changed.push(key);
+    }
+    if (changed.length) {
+      window.dispatchEvent(new CustomEvent(REFRESHED_EVENT, { detail: changed }));
+    }
+    return changed;
+  } finally {
+    touched = undefined;
+  }
+}
+
+/**
+ * Calls `listener` when `refreshAppStorage` changed `key`, or any key starting with it when it
+ * ends in ":". Returns the unsubscribe function, so an effect can return it directly.
+ */
+export function onStorageRefreshed(key: string, listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const handle = (event: Event) => {
+    const changed = (event as CustomEvent<string[]>).detail;
+    if (changed.some((item) => item === key || (key.endsWith(":") && item.startsWith(key)))) {
+      listener();
+    }
+  };
+  window.addEventListener(REFRESHED_EVENT, handle);
+  return () => window.removeEventListener(REFRESHED_EVENT, handle);
+}
+
 function scheduleWrite() {
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => {
@@ -159,6 +207,7 @@ export const appStorage = {
     }
     if (!initialized) throw new Error("Application database is not ready.");
     cache.set(key, value);
+    touched?.add(key);
     if (!isOwnedStorageKey(key)) {
       console.warn(`[appStorage] Ignoring unowned storage key: ${key}`);
       return;
@@ -173,6 +222,7 @@ export const appStorage = {
     }
     if (!initialized) throw new Error("Application database is not ready.");
     cache.delete(key);
+    touched?.add(key);
     if (!isOwnedStorageKey(key)) {
       console.warn(`[appStorage] Ignoring unowned storage key: ${key}`);
       return;

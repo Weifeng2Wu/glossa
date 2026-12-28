@@ -190,6 +190,11 @@ export class SyncCrypto {
     }
   }
 
+  /** A stable name for an entry that says nothing about it to anyone without the key. */
+  nameFor(id) {
+    return createHmac("sha256", this.macKey).update(`name:${id}`).digest("hex");
+  }
+
   encryptFile(buffer) {
     const iv = createHmac("sha256", this.macKey).update(buffer).digest().subarray(0, 12);
     const cipher = createCipheriv("aes-256-gcm", this.encKey, iv);
@@ -463,26 +468,23 @@ function writeRecord(db, namespace, key, value) {
 // ---------------------------------------------------------------------------
 
 /**
- * Pulls every KV change after `cursor`. Servers older than the `seq` cursor do not report
- * `hasMore`; for them the cursor is ignored and the full set is pulled each time.
+ * Pulls the account's whole KV set: a few dozen small entries. Pulling only what changed since
+ * the last sync would miss entries an older app version skipped because it did not know them,
+ * and could not tell that the cloud data was cleared, which makes the server count from 1 again.
  */
-async function pullKv(api, cursor) {
+async function pullKv(api) {
   const changes = new Map();
-  let next = cursor;
-  let incremental = true;
+  let next = 0;
   for (let page = 0; page < 1000; page += 1) {
     const { body } = await api.json(`/v1/sync/kv?since=${next}`);
     for (const entry of Array.isArray(body.entries) ? body.entries : []) {
       if (entry && typeof entry.key === "string") changes.set(entry.key, entry);
     }
-    if (typeof body.hasMore !== "boolean") {
-      incremental = false;
-      break;
-    }
+    // Servers older than the `seq` cursor send everything at once and do not report `hasMore`.
+    if (body.hasMore !== true) break;
     next = Number(body.cursor) || next;
-    if (!body.hasMore) break;
   }
-  return { changes, cursor: incremental ? next : 0, incremental };
+  return changes;
 }
 
 function parseParams(entry) {
@@ -495,39 +497,45 @@ function parseParams(entry) {
 }
 
 async function resolveKeyring({ api, state, changes, passphrase, legacy }) {
-  if (changes.has(E2EE_PARAMS_KEY)) state.e2ee = parseParams(changes.get(E2EE_PARAMS_KEY));
-  if (state.e2ee) {
-    if (!passphrase) throw new Error("SYNC_PASSPHRASE_REQUIRED");
-    return new Keyring(await openE2eeParams(state.e2ee, passphrase), legacy);
-  }
+  const remote = changes.has(E2EE_PARAMS_KEY) ? parseParams(changes.get(E2EE_PARAMS_KEY)) : null;
+  if (remote) state.e2ee = remote;
+  // An account known to be encrypted never falls back to plain uploads.
+  if (state.e2ee && !passphrase) throw new Error("SYNC_PASSPHRASE_REQUIRED");
+  if (remote) return new Keyring(await openE2eeParams(remote, passphrase), legacy);
   if (!passphrase) return new Keyring(null, legacy);
 
-  // First device with a password: publish the account's parameters, then read back which
-  // parameters won in case another device did the same at the same moment.
-  const created = await createE2eeParams(passphrase);
+  // First device with a password, or the cloud data was cleared: publish the parameters, then
+  // read back which ones won in case another device did the same at the same moment. Known
+  // parameters are published again, so project files already in the cloud stay readable.
+  let own = null;
+  if (state.e2ee) {
+    try {
+      own = { params: state.e2ee, crypto: await openE2eeParams(state.e2ee, passphrase) };
+    } catch {} // The password was changed after clearing the cloud: start afresh.
+  }
+  own ??= await createE2eeParams(passphrase);
   await api.json("/v1/sync/kv", {
     method: "POST",
     body: JSON.stringify({
       entries: [
         {
           key: E2EE_PARAMS_KEY,
-          value: JSON.stringify(created.params),
+          value: JSON.stringify(own.params),
           encrypted: false,
           updatedAt: Date.now(),
         },
       ],
     }),
   });
-  const { changes: after } = await pullKv(api, 0);
-  const winner = parseParams(after.get(E2EE_PARAMS_KEY)) ?? created.params;
+  const winner = parseParams((await pullKv(api)).get(E2EE_PARAMS_KEY)) ?? own.params;
   state.e2ee = winner;
   const crypto =
-    winner.salt === created.params.salt ? created.crypto : await openE2eeParams(winner, passphrase);
+    winner.salt === own.params.salt ? own.crypto : await openE2eeParams(winner, passphrase);
   return new Keyring(crypto, legacy);
 }
 
 // ---------------------------------------------------------------------------
-// Settings: three-way merge against the state of the last successful sync
+// Three-way merge of KV entries against the state of the last successful sync
 // ---------------------------------------------------------------------------
 
 const textHash = (value) => sha256Hex(Buffer.from(value, "utf8"));
@@ -559,67 +567,73 @@ function firstSyncValue(key, localValue, remoteValue) {
   }
 }
 
-async function syncSettings({ api, db, keyring, state, changes, now = Date.now() }) {
-  const local = new Map(
-    db.db
-      .prepare("SELECT key, value, updated_at FROM settings")
-      .all()
-      .filter((row) => isSyncableSettingKey(row.key))
-      .map((row) => [row.key, { value: row.value, updatedAt: Number(row.updated_at) || now }]),
-  );
-  const base = state.settings ?? {};
-  const firstSync = Object.keys(base).length === 0;
+/**
+ * Merges `local` and `remote` (id -> { value, updatedAt }, a null value meaning deleted).
+ * `base` maps ids to the hash both sides had after the last sync. `wire` translates between
+ * ids and server entries, `unbased` decides entries that exist on both sides but were never
+ * synced here (undefined: the newer one wins), and `apply` writes a value on this device.
+ */
+async function mergeEntries({
+  api,
+  db,
+  base,
+  local,
+  remote,
+  unreadable,
+  wire,
+  unbased,
+  apply,
+  sealed = false,
+  now = Date.now(),
+}) {
   const nextBase = { ...base };
   const applies = [];
   const pushes = [];
-  let skipped = 0;
+  let skipped = unreadable.size;
 
-  const remote = new Map();
-  for (const [key, entry] of changes) {
-    if (!isSyncableSettingKey(key)) continue;
-    if (entry.deleted) {
-      remote.set(key, { value: null, updatedAt: entry.updatedAt });
-      continue;
-    }
-    const value =
-      typeof entry.value === "string" ? keyring.openText(entry.value, entry.encrypted) : null;
-    if (value === null) {
-      skipped += 1; // Undecryptable here: leave the key alone on both sides.
-      continue;
-    }
-    remote.set(key, { value, updatedAt: entry.updatedAt });
-  }
-
-  const keys = new Set([...local.keys(), ...remote.keys(), ...Object.keys(base)]);
-  for (const key of keys) {
-    const l = local.get(key);
-    const r = remote.get(key);
-    const b = base[key]?.hash ?? null;
+  for (const id of new Set([...local.keys(), ...remote.keys(), ...Object.keys(base)])) {
+    const l = local.get(id);
+    const r = remote.get(id);
+    // The server keeps deleted entries as markers: one that is gone was cleared from the cloud,
+    // which must not read as a deletion. This device then uploads its own value again.
+    const b = r || unreadable.has(wire.name(id)) ? (base[id]?.hash ?? null) : null;
     const lHash = l ? textHash(l.value) : null;
     const rHash = r ? (r.value === null ? null : textHash(r.value)) : b;
     const localChanged = lHash !== b;
     const remoteChanged = r !== undefined && rHash !== b;
 
     if (lHash === rHash) {
-      if (lHash === null) delete nextBase[key];
-      else nextBase[key] = { hash: lHash };
-      continue;
-    }
-    if (firstSync && l && r && r.value !== null) {
-      const value = firstSyncValue(key, l.value, r.value);
-      const hash = textHash(value);
-      if (hash !== lHash) applies.push([key, value]);
-      if (hash !== rHash) {
-        pushes.push({ key, value, updatedAt: Math.max(now, r.updatedAt + 1) });
+      if (lHash === null) delete nextBase[id];
+      else nextBase[id] = { hash: lHash };
+      // Uploaded before the account had a password: replace the readable copy.
+      if (l && r && sealed && !r.encrypted) {
+        pushes.push({ id, value: l.value, updatedAt: Math.max(now, r.updatedAt + 1) });
       }
       continue;
+    }
+    if (b === null && l && r && r.value !== null) {
+      const value = unbased(id, l.value, r.value);
+      if (value !== undefined) {
+        const hash = textHash(value);
+        if (hash !== lHash) applies.push({ id, value, updatedAt: r.updatedAt });
+        if (hash !== rHash) {
+          pushes.push({ id, value, updatedAt: Math.max(now, r.updatedAt + 1) });
+        }
+        continue;
+      }
     }
     const localWins =
       localChanged && (!remoteChanged || (l?.updatedAt ?? now) >= (r?.updatedAt ?? 0));
     if (localWins) {
-      pushes.push({ key, value: l?.value ?? null, updatedAt: l ? l.updatedAt : now });
+      const updatedAt = l ? l.updatedAt : now;
+      pushes.push({
+        id,
+        value: l?.value ?? null,
+        // Only this device changed it, so a slow clock must not make the server refuse it.
+        updatedAt: r && !remoteChanged ? Math.max(updatedAt, r.updatedAt + 1) : updatedAt,
+      });
     } else if (remoteChanged) {
-      applies.push([key, r.value]);
+      applies.push({ id, value: r.value, updatedAt: r.updatedAt });
     }
   }
 
@@ -631,41 +645,34 @@ async function syncSettings({ api, db, keyring, state, changes, now = Date.now()
       method: "POST",
       body: JSON.stringify({
         entries: batch.map((item) => ({
-          key: item.key,
-          value: item.value === null ? null : keyring.sealText(item.value),
-          encrypted: item.value !== null && keyring.encrypted,
+          key: wire.name(item.id),
+          ...wire.write(item.id, item.value),
           updatedAt: Math.max(1, Math.floor(item.updatedAt)),
-          deleted: item.value === null,
         })),
       }),
     });
     const applied = new Set(Array.isArray(body.applied) ? body.applied : []);
     for (const item of batch) {
-      if (!applied.has(item.key)) continue;
+      if (!applied.has(wire.name(item.id))) continue;
       pushed += 1;
-      if (item.value === null) delete nextBase[item.key];
-      else nextBase[item.key] = { hash: textHash(item.value) };
+      if (item.value === null) delete nextBase[item.id];
+      else nextBase[item.id] = { hash: textHash(item.value) };
     }
     for (const conflict of Array.isArray(body.conflicts) ? body.conflicts : []) {
-      const value = conflict.deleted
-        ? null
-        : keyring.openText(String(conflict.value ?? ""), conflict.encrypted);
-      if (!conflict.deleted && value === null) {
-        skipped += 1;
-        continue;
-      }
-      applies.push([conflict.key, value]);
+      const entry = wire.read(conflict);
+      if (entry) applies.push({ ...entry, updatedAt: conflict.updatedAt });
+      else skipped += 1;
     }
   }
 
   let pulled = 0;
   if (applies.length) {
     db.transaction(() => {
-      for (const [key, value] of applies) {
+      for (const { id, value, updatedAt } of applies) {
         try {
-          db.set(key, value);
-          if (value === null) delete nextBase[key];
-          else nextBase[key] = { hash: textHash(value) };
+          apply(id, value, updatedAt);
+          if (value === null) delete nextBase[id];
+          else nextBase[id] = { hash: textHash(value) };
           pulled += 1;
         } catch {
           skipped += 1; // A value this version cannot store; keep the old one.
@@ -673,9 +680,271 @@ async function syncSettings({ api, db, keyring, state, changes, now = Date.now()
       }
     });
   }
+  return { base: nextBase, pushed, pulled, skipped };
+}
 
+/** Sorts server entries into readable ones by id and the names of those no key here opens. */
+function readRemote(changes, accepts, wire) {
+  const remote = new Map();
+  const unreadable = new Set();
+  for (const [name, entry] of changes) {
+    if (!accepts(name)) continue;
+    const read = wire.read(entry);
+    if (!read) unreadable.add(name);
+    else {
+      remote.set(read.id, {
+        value: read.value,
+        updatedAt: entry.updatedAt,
+        encrypted: entry.encrypted === true,
+      });
+    }
+  }
+  return { remote, unreadable };
+}
+
+async function syncSettings({ api, db, keyring, state, changes }) {
+  const local = new Map(
+    db.db
+      .prepare("SELECT key, value, updated_at FROM settings")
+      .all()
+      .filter((row) => isSyncableSettingKey(row.key))
+      .map((row) => [
+        row.key,
+        { value: row.value, updatedAt: Number(row.updated_at) || Date.now() },
+      ]),
+  );
+  const wire = {
+    name: (key) => key,
+    write: (_key, value) => ({
+      value: value === null ? null : keyring.sealText(value),
+      encrypted: value !== null && keyring.encrypted,
+      deleted: value === null,
+    }),
+    read: (entry) => {
+      if (entry.deleted) return { id: entry.key, value: null };
+      const value =
+        typeof entry.value === "string" ? keyring.openText(entry.value, entry.encrypted) : null;
+      return value === null ? null : { id: entry.key, value };
+    },
+  };
+  const base = state.settings ?? {};
+  const firstSync = Object.keys(base).length === 0;
+  const { base: nextBase, ...result } = await mergeEntries({
+    api,
+    db,
+    base,
+    local,
+    ...readRemote(changes, isSyncableSettingKey, wire),
+    wire,
+    unbased: (key, mine, theirs) => (firstSync ? firstSyncValue(key, mine, theirs) : undefined),
+    apply: (key, value) => db.set(key, value),
+    sealed: keyring.encrypted,
+  });
   state.settings = nextBase;
-  return { pushed, pulled, skipped };
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// API keys and the services they belong to: only ever uploaded end-to-end encrypted
+// ---------------------------------------------------------------------------
+
+const SECRET_PREFIX = "glossa-secret-v1:";
+const OFFICIAL_SYNC_URL = "https://sync.wik.im";
+const AGENT_CONFIG_PREFIX = "glossa-agent-config-v1:";
+const AGENT_SERVICE = "service:agent";
+/** Settings that say which service a key is for. Their custom headers can hold secrets too. */
+const SERVICE_SETTINGS = new Map([
+  ["service:layout-parser", "glossa-layout-parser-v1"],
+  ["service:embedding", "glossa-embedding-v1"],
+]);
+
+/** The credential store's account name; must match `credential_account` in agent_credentials.rs. */
+export function credentialAccount(provider, endpoint) {
+  return textHash(JSON.stringify(["", provider, endpoint]));
+}
+
+/** The sync tokens and passwords of every sync server known here. They stay on this device. */
+function syncCredentialAccounts(db, baseUrl) {
+  const urls = new Set([baseUrl, OFFICIAL_SYNC_URL]);
+  const add = (read) => {
+    try {
+      urls.add(normalizeWorkerUrl(read()));
+    } catch {}
+  };
+  for (const row of db.db
+    .prepare("SELECT key FROM app_records WHERE namespace = 'cloud-sync'")
+    .all()) {
+    add(() => JSON.parse(row.key)[0]);
+  }
+  const config = db.db
+    .prepare("SELECT value FROM settings WHERE key = 'glossa-cloud-sync-v1'")
+    .get();
+  if (config) add(() => JSON.parse(config.value).workerUrl);
+  return new Set(
+    [...urls].flatMap((url) => [
+      credentialAccount("cloud-sync-token", url),
+      credentialAccount("cloud-sync-passphrase", url),
+    ]),
+  );
+}
+
+/**
+ * The model service part of an agent configuration, in a fixed field order. Permissions and
+ * skills are left out: they are decisions about one project on one device.
+ */
+function agentConnection(config) {
+  const pick = (source, fields) =>
+    Object.fromEntries(
+      fields.filter((field) => typeof source[field] === "string").map((f) => [f, source[f]]),
+    );
+  const nested = (name, fields) =>
+    config[name] && typeof config[name] === "object" ? { [name]: pick(config[name], fields) } : {};
+  return {
+    ...pick(config, ["provider", "protocol", "baseUrl", "model", "customHeaders"]),
+    ...nested("imageGeneration", ["baseUrl", "model", "customHeaders"]),
+    ...nested("webSearch", ["baseUrl", "customHeaders"]),
+  };
+}
+
+function agentConfigs(db) {
+  return db.db
+    .prepare("SELECT key, value, updated_at FROM settings ORDER BY updated_at DESC, key")
+    .all()
+    .filter((row) => row.key.startsWith(AGENT_CONFIG_PREFIX))
+    .flatMap((row) => {
+      try {
+        const config = JSON.parse(row.value);
+        return config && typeof config === "object"
+          ? [{ key: row.key, config, updatedAt: Number(row.updated_at) || Date.now() }]
+          : [];
+      } catch {
+        return [];
+      }
+    });
+}
+
+const isConfigured = (config) => typeof config.model === "string" && config.model.trim() !== "";
+
+/**
+ * Agent settings are stored per project folder, and folders differ between devices. A received
+ * service becomes the default for new projects and fills in projects without a model; a project
+ * the user already set up keeps its own.
+ */
+function applyAgentConnection(db, value) {
+  const connection = agentConnection(JSON.parse(value));
+  if (!isConfigured(connection) || !connection.provider) throw new Error("SYNC_CONFIG");
+  const rows = agentConfigs(db);
+  if (!rows.some((row) => row.key === AGENT_CONFIG_PREFIX)) {
+    rows.push({ key: AGENT_CONFIG_PREFIX, config: { skillIds: [], permissionMode: "ask" } });
+  }
+  for (const { key, config } of rows) {
+    if (key !== AGENT_CONFIG_PREFIX && isConfigured(config)) continue;
+    const { customHeaders: _headers, ...rest } = config;
+    db.set(key, JSON.stringify({ ...rest, ...connection }));
+  }
+}
+
+function localSecrets(db, excluded) {
+  const local = new Map();
+  for (const row of db.db.prepare("SELECT account, value, updated_at FROM api_credentials").all()) {
+    if (excluded.has(row.account)) continue;
+    local.set(`credential:${row.account}`, {
+      value: row.value,
+      updatedAt: Number(row.updated_at) || Date.now(),
+    });
+  }
+  const agent = agentConfigs(db).find((row) => isConfigured(row.config));
+  if (agent) {
+    local.set(AGENT_SERVICE, {
+      value: JSON.stringify(agentConnection(agent.config)),
+      updatedAt: agent.updatedAt,
+    });
+  }
+  const setting = db.db.prepare("SELECT value, updated_at FROM settings WHERE key = ?");
+  for (const [id, key] of SERVICE_SETTINGS) {
+    const row = setting.get(key);
+    if (row) local.set(id, { value: row.value, updatedAt: Number(row.updated_at) || Date.now() });
+  }
+  return local;
+}
+
+async function syncSecrets({ api, db, keyring, state, changes, baseUrl }) {
+  const { crypto } = keyring;
+  if (!crypto) return { pushed: 0, pulled: 0, skipped: 0, passwordRequired: true };
+  const excluded = syncCredentialAccounts(db, baseUrl);
+  const allowed = (id) => {
+    if (id === AGENT_SERVICE || SERVICE_SETTINGS.has(id)) return true;
+    const account = /^credential:([a-f0-9]{64})$/.exec(id)?.[1];
+    return account !== undefined && !excluded.has(account);
+  };
+  const names = new Map();
+  const wire = {
+    // A keyed hash, so the server cannot tell which services are in use.
+    name: (id) => {
+      let name = names.get(id);
+      if (!name) {
+        name = `${SECRET_PREFIX}${crypto.nameFor(id)}`;
+        names.set(id, name);
+      }
+      return name;
+    },
+    // Deletions are encrypted like values: the server can neither read nor forge one.
+    write: (id, value) => ({
+      value: crypto.encryptText(JSON.stringify({ id, value })),
+      encrypted: true,
+      deleted: false,
+    }),
+    read: (entry) => {
+      if (entry.deleted || entry.encrypted !== true || typeof entry.value !== "string") return null;
+      try {
+        const { id, value } = JSON.parse(crypto.decryptText(entry.value));
+        // The id inside ties the value to its entry, so a key cannot be passed off as another.
+        if (typeof id !== "string" || !allowed(id) || wire.name(id) !== entry.key) return null;
+        return value === null || typeof value === "string" ? { id, value } : null;
+      } catch {
+        return null;
+      }
+    },
+  };
+
+  const local = localSecrets(db, excluded);
+  const base = { ...(state.secrets ?? {}) };
+  // Only keys can be deleted. A service that is not set up here is received again.
+  for (const id of Object.keys(base)) {
+    if (!allowed(id) || (!id.startsWith("credential:") && !local.has(id))) delete base[id];
+  }
+  const { base: nextBase, ...result } = await mergeEntries({
+    api,
+    db,
+    base,
+    local,
+    ...readRemote(changes, (name) => name.startsWith(SECRET_PREFIX), wire),
+    wire,
+    // A key's time is when the user entered it, so the newer key wins. Service settings are
+    // saved again whenever a project opens, so their time says nothing: follow the cloud.
+    unbased: (id, _mine, theirs) => (id.startsWith("credential:") ? undefined : theirs),
+    apply: (id, value, updatedAt) => {
+      if (id === AGENT_SERVICE) {
+        if (value !== null) applyAgentConnection(db, value);
+      } else if (SERVICE_SETTINGS.has(id)) {
+        if (value !== null) db.set(SERVICE_SETTINGS.get(id), value);
+      } else {
+        const account = id.slice("credential:".length);
+        if (value === null) {
+          db.db.prepare("DELETE FROM api_credentials WHERE account = ?").run(account);
+          return;
+        }
+        if (!value.trim() || value.length > 16_384) throw new Error("SYNC_CONFIG");
+        db.db
+          .prepare(
+            "INSERT INTO api_credentials VALUES (?, ?, ?) ON CONFLICT(account) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+          )
+          .run(account, value, Math.floor(Number(updatedAt)) || Date.now());
+      }
+    },
+  });
+  state.secrets = nextBase;
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -1300,6 +1569,7 @@ export async function runCloudSync(request, databaseFile, { onProgress = stderrP
   const download = request.type === "download_project";
   const wantSettings =
     !download && request.type !== "sync_project" && request.syncSettings !== false;
+  const wantSecrets = !download && request.type !== "sync_project" && request.syncSecrets === true;
   const wantProject =
     !download &&
     request.type !== "sync_settings" &&
@@ -1310,26 +1580,29 @@ export async function runCloudSync(request, databaseFile, { onProgress = stderrP
   const db = new AppDatabase(databaseFile);
   try {
     const stateKey = JSON.stringify([baseUrl, me.userId]);
-    const state = readRecord(db, "cloud-sync", stateKey) ?? { cursor: 0, settings: {}, e2ee: null };
+    const state = readRecord(db, "cloud-sync", stateKey) ?? { settings: {}, e2ee: null };
     onProgress("settings", 0, 1, 5);
-    const pulled = await pullKv(api, state.cursor ?? 0);
+    const changes = await pullKv(api);
     // Older clients encrypted with a key derived from the token; keep it for reading.
     const keyring = await resolveKeyring({
       api,
       state,
-      changes: pulled.changes,
+      changes,
       passphrase,
       legacy: [passphrase, `glossa-auto-e2ee-v1:${token}`],
     });
 
     let settings = null;
     if (wantSettings) {
-      settings = await syncSettings({ api, db, keyring, state, changes: pulled.changes });
+      settings = await syncSettings({ api, db, keyring, state, changes });
       settings.encrypted = keyring.encrypted;
       settings.serverTime = Date.now();
-      // Only advance the cursor when the pulled changes were actually merged.
-      state.cursor = pulled.cursor;
     }
+    // Saved in between, so a failure with the keys does not undo what the settings merge knows.
+    writeRecord(db, "cloud-sync", stateKey, state);
+    const secrets = wantSecrets
+      ? await syncSecrets({ api, db, keyring, state, changes, baseUrl })
+      : null;
     writeRecord(db, "cloud-sync", stateKey, state);
     onProgress("settings", 1, 1, wantProject || download ? 15 : 95);
 
@@ -1372,7 +1645,7 @@ export async function runCloudSync(request, databaseFile, { onProgress = stderrP
         })
       : null;
     onProgress("done", 1, 1, 100);
-    return { ok: true, settings, project };
+    return { ok: true, settings, secrets, project };
   } finally {
     db.close();
   }

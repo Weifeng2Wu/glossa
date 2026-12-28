@@ -3,7 +3,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, useI18n } from "@/features/i18n";
-import { appStorage } from "@/lib/storage/app-storage";
+import { appStorage, onStorageRefreshed } from "@/lib/storage/app-storage";
 import type { SelectionAttachment } from "@/types/editor-selection";
 import type { Paper } from "@/types/papers";
 import {
@@ -33,10 +33,10 @@ import {
 } from "./subagent-runner";
 import { SwarmController, type SwarmSnapshot } from "./swarm/controller";
 import {
-  displaySwarmPrompt,
-  SWARM_RUN_MARKER,
   defaultSpecialty,
   delegationTargets,
+  displaySwarmPrompt,
+  SWARM_RUN_MARKER,
   swarmBridgePayload,
   swarmTask,
 } from "./swarm/settings";
@@ -264,6 +264,18 @@ export function useAcademicAgent({
       void client?.disconnect();
     }
   }, [enabled]);
+
+  // Cloud Sync can bring the model service from another device.
+  useEffect(
+    () =>
+      onStorageRefreshed("glossa-agent-config-v1:", () =>
+        setConfig((current) => {
+          const stored = readConfig(storageKey);
+          return JSON.stringify(stored) === JSON.stringify(current) ? current : stored;
+        }),
+      ),
+    [storageKey],
+  );
 
   useEffect(() => {
     if (loadedDirectory !== directory) return;

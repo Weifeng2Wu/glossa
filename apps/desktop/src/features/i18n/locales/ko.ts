@@ -45,6 +45,11 @@ export const ko: TranslationDictionary = {
     e2eeHint:
       "암호문은 로컬에서 PBKDF2-SHA256 + AES-256-GCM 키 파생에만 사용되며 서버로 전송되지 않습니다. 단, 서버는 내용이 같은 파일을 구별할 수 있습니다.",
     syncSettings: "설정 및 공유 메모리 동기화",
+    syncSecrets: "API 키 및 서비스 설정 동기화",
+    secretsHint:
+      "API 키, 서비스 주소, 모델은 업로드 전에 이 기기에서 동기화 비밀번호로 암호화되며 서버는 읽을 수 없습니다. 12자 이상을 권장합니다. 비밀번호를 잊으면 클라우드의 키를 복구할 수 없습니다.",
+    secretsPasswordHint:
+      "API 키가 동기화되지 않습니다. 먼저 동기화 비밀번호를 설정하십시오. 키는 암호화된 상태로만 업로드되며 모든 기기에서 같은 비밀번호를 사용해야 합니다.",
     syncProject: "현재 프로젝트 파일 동기화",
     syncPdfs: "PDF 논문 포함",
     maxFileSize: "파일 크기 제한",
@@ -58,6 +63,8 @@ export const ko: TranslationDictionary = {
     unlimited: "무제한",
     synced: "동기화가 완료되었습니다.",
     settingsSummary: "설정: {pushed}개 전송, {pulled}개 수신",
+    secretsSummary: "API 키 및 서비스: {pushed}개 전송, {pulled}개 수신",
+    secretsPasswordSummary: "API 키는 동기화하지 않음(동기화 비밀번호 필요)",
     projectSummary: "파일: {uploaded}개 업로드, {downloaded}개 다운로드",
     failed: "동기화 실패: {error}",
     conflictsSummary: "충돌한 파일 {count}개를 나란히 보관했습니다",

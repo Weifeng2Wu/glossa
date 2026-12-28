@@ -124,7 +124,7 @@ Your projects stay on your computer. Glossa goes online only for what you ask of
 | Grammar checks | Your LanguageTool server | The text being checked, only after you set one up |
 | Semantic search | Your embeddings endpoint | Titles, metadata and the start of indexed PDF text, only after you set one up |
 | Zotero pull | api.zotero.org | Your API key, from the system credential store |
-| Cloud Sync | The official server or your own | Settings, memory, feeds and project files. With a sync password they are encrypted on your device with AES-256-GCM, and the server stores only ciphertext (it can still tell when two files are identical) |
+| Cloud Sync | The official server or your own | Settings, memory, feeds and project files. With a sync password they are encrypted on your device with AES-256-GCM, and the server stores only ciphertext (it can still tell when two files are identical). API keys are synced only with a sync password, always encrypted, and can be switched off |
 | R2 / S3 snapshots | Your bucket | Project files |
 
 Spell checking, full-text search, citation formatting and export run entirely offline. If you would rather no third party held your synced data, [run your own sync server](#self-hosted-sync-server).

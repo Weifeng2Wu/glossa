@@ -10,6 +10,7 @@ const EVENTS: readonly (readonly [key: string, event: string])[] = [
   ["glossa-agent-memory-global-v1", MEMORY_CHANGED_EVENT],
   ["glossa-agent-memory-project-v1:", MEMORY_CHANGED_EVENT],
   ["glossa-writing-checks-v1", WRITING_CHECKS_EVENT],
+  ["glossa-layout-parser-v1", "glossa-layout-parser-v1"],
 ];
 
 /** Tells features that announce their own edits when Cloud Sync changed their settings. */

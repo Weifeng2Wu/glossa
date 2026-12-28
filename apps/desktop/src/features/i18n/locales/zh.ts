@@ -44,6 +44,11 @@ export const zh: TranslationDictionary = {
     e2eeHint:
       "口令仅保存在本机凭据库并通过 PBKDF2-SHA256 + AES-256-GCM 本地加密，服务端全程仅见密文，但能看出哪些文件内容相同。",
     syncSettings: "同步设置与共享记忆",
+    syncSecrets: "同步 API 密钥与服务配置",
+    secretsHint:
+      "API 密钥、服务地址和模型会先用同步密码在本机加密再上传，服务器无法读取。建议密码至少 12 位；忘记后无法找回云端的密钥。",
+    secretsPasswordHint:
+      "API 密钥不会同步：请先设置同步密码。密钥只会加密上传，所有设备需使用同一个密码。",
     syncProject: "同步当前项目文件",
     syncPdfs: "包含 PDF 文献",
     maxFileSize: "单文件上限",
@@ -57,6 +62,8 @@ export const zh: TranslationDictionary = {
     unlimited: "不限",
     synced: "同步完成。",
     settingsSummary: "设置：推送 {pushed} 项，拉取 {pulled} 项",
+    secretsSummary: "API 密钥与服务：推送 {pushed} 项，拉取 {pulled} 项",
+    secretsPasswordSummary: "API 密钥未同步（需要同步密码）",
     projectSummary: "项目文件：上传 {uploaded} 个，下载 {downloaded} 个",
     failed: "同步失败：{error}",
     conflictsSummary: "{count} 个冲突文件已并排保留",

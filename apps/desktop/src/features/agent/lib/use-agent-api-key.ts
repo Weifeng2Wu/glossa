@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { onCredentialsChanged } from "@/lib/storage/credentials";
 import type { ApiKeyConfig } from "./academic-client";
 import { apiKeyScope, readAgentApiKey, writeAgentApiKey } from "./agent-api-key-store";
 
@@ -42,6 +43,26 @@ export function useAgentApiKey(config: ApiKeyConfig) {
       cancelled = true;
     };
   }, [scope]);
+
+  // Cloud Sync may have replaced the key. An unchanged one leaves a running session alone.
+  useEffect(
+    () =>
+      onCredentialsChanged(() => {
+        const version = revision.current;
+        void writes.current
+          .then(() => readAgentApiKey(scope))
+          .then((value) => {
+            if (currentScope.current !== scope || revision.current !== version) return;
+            setState((current) =>
+              current.value === (value ?? "")
+                ? current
+                : { scope, value: value ?? "", loading: false, saved: true, error: null },
+            );
+          })
+          .catch(() => {});
+      }),
+    [scope],
+  );
 
   function setApiKey(value: string) {
     const trimmed = value.trim();

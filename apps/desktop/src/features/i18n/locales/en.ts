@@ -43,6 +43,11 @@ export const en = {
     e2eeHint:
       "Derived locally via PBKDF2-SHA256 + AES-256-GCM. The server never sees your passphrase or decrypted content, though it can tell when two files are identical.",
     syncSettings: "Sync settings & shared memory",
+    syncSecrets: "Sync API keys & services",
+    secretsHint:
+      "API keys, service addresses and models are encrypted on this device with the sync password before upload; the server cannot read them. Use at least 12 characters: keys in the cloud cannot be recovered without the password.",
+    secretsPasswordHint:
+      "API keys are not synced: set a sync password first. Keys are only ever uploaded encrypted, and every device needs the same password.",
     syncProject: "Sync current project files",
     syncPdfs: "Include PDF papers",
     maxFileSize: "Max file size",
@@ -56,6 +61,8 @@ export const en = {
     unlimited: "Unlimited",
     synced: "Sync complete.",
     settingsSummary: "Settings: {pushed} pushed, {pulled} pulled",
+    secretsSummary: "API keys & services: {pushed} pushed, {pulled} pulled",
+    secretsPasswordSummary: "API keys not synced (sync password needed)",
     projectSummary: "Files: {uploaded} uploaded, {downloaded} downloaded",
     failed: "Sync failed: {error}",
     conflictsSummary: "{count} conflicting files kept side by side",

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { appStorage, flushAppStorage, refreshAppStorage } from "@/lib/storage/app-storage";
+import { announceCredentialsChanged } from "@/lib/storage/credentials";
 
 export const CLOUD_SYNC_STORAGE_KEY = "glossa-cloud-sync-v1";
 export const OFFICIAL_SYNC_URL = "https://sync.wik.im";
@@ -12,6 +13,8 @@ export type CloudSyncConfig = {
   mode: CloudSyncServerMode;
   workerUrl: string;
   syncSettings: boolean;
+  /** API keys and the services they belong to; only ever sent encrypted with the sync password. */
+  syncSecrets: boolean;
   syncProject: boolean;
   syncPdfs: boolean;
   /** Max single file size in MB for project sync; 0 means unlimited (up to server blob cap). */
@@ -23,6 +26,7 @@ export const DEFAULT_CLOUD_SYNC_CONFIG: CloudSyncConfig = {
   mode: "self-hosted",
   workerUrl: "",
   syncSettings: true,
+  syncSecrets: true,
   syncProject: true,
   syncPdfs: true,
   maxFileSizeMb: 50,
@@ -70,6 +74,13 @@ export type CloudSyncRunResult = {
     skipped?: number;
     encrypted: boolean;
     serverTime: number;
+  } | null;
+  secrets?: {
+    pushed: number;
+    pulled: number;
+    skipped: number;
+    /** Nothing was sent or received because this device has no sync password. */
+    passwordRequired?: boolean;
   } | null;
   project?: {
     projectId: string;
@@ -125,6 +136,7 @@ export function readCloudSyncConfig(): CloudSyncConfig {
       mode: parsed.mode === "official" ? "official" : "self-hosted",
       workerUrl: typeof parsed.workerUrl === "string" ? parsed.workerUrl : "",
       syncSettings: parsed.syncSettings !== false,
+      syncSecrets: parsed.syncSecrets !== false,
       syncProject: parsed.syncProject !== false,
       syncPdfs: parsed.syncPdfs !== false,
       maxFileSizeMb:
@@ -253,6 +265,7 @@ export async function runCloudSyncNow(args: {
   workerUrl: string;
   projectPath?: string | null;
   syncSettings: boolean;
+  syncSecrets: boolean;
   syncProject: boolean;
   syncPdfs?: boolean;
   maxFileSizeMb?: number;
@@ -265,6 +278,7 @@ export async function runCloudSyncNow(args: {
       workerUrl: normalizeCloudSyncUrl(args.workerUrl),
       ...(args.projectPath ? { projectPath: args.projectPath } : {}),
       syncSettings: args.syncSettings,
+      syncSecrets: args.syncSecrets,
       syncProject: args.syncProject,
       syncPdfs: args.syncPdfs !== false,
       ...(typeof args.maxFileSizeMb === "number" ? { maxFileSizeMb: args.maxFileSizeMb } : {}),
@@ -277,5 +291,6 @@ export async function runCloudSyncNow(args: {
     await refreshAppStorage().catch((error: unknown) => {
       console.warn("Could not reload synced settings:", error);
     });
+    if (args.syncSecrets) announceCredentialsChanged();
   }
 }

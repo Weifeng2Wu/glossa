@@ -97,6 +97,33 @@ it("reloads settings even when the project part of a sync fails", async () => {
   await view.unmount();
 });
 
+it("syncs API keys by default and says when a password is missing", async () => {
+  const requests: Record<string, unknown>[] = [];
+  const announced = vi.fn();
+  window.addEventListener("glossa-credentials-changed", announced);
+  const view = await render({
+    sync_all: () => {
+      const last = vi.mocked(invoke).mock.lastCall?.[1] as { request: Record<string, unknown> };
+      requests.push(last.request);
+      return {
+        ok: true,
+        settings: { pushed: 0, pulled: 0 },
+        secrets: { pushed: 0, pulled: 0, skipped: 0, passwordRequired: true },
+        project: null,
+      };
+    },
+  });
+  expect(view.container.textContent).toContain("cloudSync.secretsPasswordHint");
+  await view.click("cloudSync.syncNow");
+  expect(requests[0]?.syncSecrets).toBe(true);
+  expect(view.container.querySelector('[role="status"]')?.textContent).toContain(
+    "cloudSync.secretsPasswordSummary",
+  );
+  expect(announced).toHaveBeenCalledOnce();
+  window.removeEventListener("glossa-credentials-changed", announced);
+  await view.unmount();
+});
+
 it("lists cloud projects, downloads one and opens it", async () => {
   const view = await render({
     list_projects: () => ({

@@ -105,6 +105,16 @@ mod tests {
         assert_eq!(first.len(), 64);
     }
 
+    /// Cloud Sync recognizes its own token and password by this value to keep them off the
+    /// server; `credentialAccount` in cloud-sync.mjs is tested against the same one.
+    #[test]
+    fn sync_credentials_match_the_sync_engine() {
+        assert_eq!(
+            credential_account(r#"["","cloud-sync-passphrase","https://sync.wik.im"]"#).unwrap(),
+            "abeaa6755e6089a205ff7b99e98c83547a71fbfb62b0b24c08f4d11e8b95b27d"
+        );
+    }
+
     #[test]
     fn rejects_invalid_scopes_and_embedded_secrets() {
         for scope in [

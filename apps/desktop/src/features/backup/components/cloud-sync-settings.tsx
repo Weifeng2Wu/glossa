@@ -305,6 +305,7 @@ export function CloudSyncSettings({ projectPath, projectsRoot, onOpenProject }: 
         workerUrl,
         projectPath,
         syncSettings: config.syncSettings,
+        syncSecrets: config.syncSecrets,
         syncProject: config.syncProject,
         syncPdfs: config.syncPdfs,
         maxFileSizeMb: config.maxFileSizeMb,
@@ -318,6 +319,16 @@ export function CloudSyncSettings({ projectPath, projectsRoot, onOpenProject }: 
             pushed: res.settings.pushed,
             pulled: res.settings.pulled,
           }),
+        );
+      }
+      if (res.secrets) {
+        parts.push(
+          res.secrets.passwordRequired
+            ? t("cloudSync.secretsPasswordSummary")
+            : t("cloudSync.secretsSummary", {
+                pushed: res.secrets.pushed,
+                pulled: res.secrets.pulled,
+              }),
         );
       }
       if (res.project) {
@@ -336,7 +347,10 @@ export function CloudSyncSettings({ projectPath, projectsRoot, onOpenProject }: 
         }
       }
       if (!config.syncProject) parts.push(t("cloudSync.projectOffSummary"));
-      const skipped = (res.settings?.skipped ?? 0) + (res.project?.undecryptable ?? 0);
+      const skipped =
+        (res.settings?.skipped ?? 0) +
+        (res.secrets?.skipped ?? 0) +
+        (res.project?.undecryptable ?? 0);
       if (skipped) parts.push(t("cloudSync.skippedSummary", { count: skipped }));
       setStatus({
         ok: true,
@@ -573,7 +587,7 @@ export function CloudSyncSettings({ projectPath, projectsRoot, onOpenProject }: 
           </div>
         </div>
 
-        {/* Two independent sync scopes */}
+        {/* Independent sync scopes */}
         <div className="space-y-2 pt-0.5 text-xs">
           <div className="flex flex-wrap items-center gap-4">
             <label className="flex cursor-pointer items-center gap-1.5 text-foreground">
@@ -588,6 +602,15 @@ export function CloudSyncSettings({ projectPath, projectsRoot, onOpenProject }: 
             <label className="flex cursor-pointer items-center gap-1.5 text-foreground">
               <input
                 type="checkbox"
+                checked={config.syncSecrets}
+                onChange={(event) => update({ syncSecrets: event.target.checked })}
+                className="accent-accent"
+              />
+              {t("cloudSync.syncSecrets")}
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5 text-foreground">
+              <input
+                type="checkbox"
                 checked={config.syncProject}
                 onChange={(event) => update({ syncProject: event.target.checked })}
                 className="accent-accent"
@@ -596,6 +619,14 @@ export function CloudSyncSettings({ projectPath, projectsRoot, onOpenProject }: 
             </label>
           </div>
 
+          {config.syncSecrets &&
+            (creds.hasPassphrase || passwordDraft ? (
+              <p className="text-[11px] leading-relaxed text-muted">{t("cloudSync.secretsHint")}</p>
+            ) : (
+              <p className="text-[11px] leading-relaxed text-warning">
+                {t("cloudSync.secretsPasswordHint")}
+              </p>
+            ))}
           {!config.syncProject && (
             <p className="text-[11px] leading-relaxed text-warning">
               {t("cloudSync.projectOffHint")}
@@ -668,7 +699,11 @@ export function CloudSyncSettings({ projectPath, projectsRoot, onOpenProject }: 
           </button>
           <button
             type="button"
-            disabled={busy !== null || !workerUrl || (!config.syncSettings && !config.syncProject)}
+            disabled={
+              busy !== null ||
+              !workerUrl ||
+              (!config.syncSettings && !config.syncSecrets && !config.syncProject)
+            }
             className="btn btn-sm btn-primary flex items-center gap-1.5 disabled:opacity-50"
             onClick={() => void handleSyncNow()}
           >

@@ -17,6 +17,7 @@ import test, { after } from "node:test";
 import worker from "../../sync-worker/src/index.ts";
 import { createCtx, createMockEnv } from "../../sync-worker/test/mock-env.mjs";
 import {
+  credentialAccount,
   decryptBytes,
   decryptText,
   E2EE_PARAMS_KEY,
@@ -82,6 +83,10 @@ async function device(token, { passphrase = "", projectName = "paper" } = {}) {
     read: (rel) => readFile(path.join(project, ...rel.split("/")), "utf8"),
     setSetting: (key, value) => withDb((d) => d.set(key, value)),
     getSetting: (key) => withDb((d) => d.settings()[key]),
+    setKey: (account, apiKey) =>
+      withDb((d) => d.request({ type: "credential_write", account, apiKey })),
+    getKey: (account) => withDb((d) => d.request({ type: "credential_read", account }).value),
+    deleteKey: (account) => withDb((d) => d.request({ type: "credential_delete", account })),
     shareProjectId: async (other) => {
       await mkdir(path.join(other.project, ".glossa"), { recursive: true });
       await writeFile(
@@ -475,4 +480,248 @@ test("folder names for downloaded projects are safe on every platform", () => {
   assert.equal(projectFolderName("a:b?"), "a-b-");
   assert.equal(projectFolderName("con"), "_con");
   assert.equal(projectFolderName(" .. "), "project");
+});
+
+const SECRETS = { syncProject: false, syncSecrets: true };
+const PASSWORD = { passphrase: "correct horse battery" };
+const OPENALEX = credentialAccount("openalex", "");
+const ZOTERO = credentialAccount("zotero", "");
+const agentConfig = (model, extra = {}) =>
+  JSON.stringify({
+    provider: "glossa-custom",
+    protocol: "openai",
+    baseUrl: "https://llm.example/v1",
+    model,
+    skillIds: [],
+    permissionMode: "ask",
+    ...extra,
+  });
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+test("API keys and their services reach another device, and the server sees only ciphertext", async () => {
+  const { db } = freshServer();
+  const a = await device(OWNER_TOKEN, PASSWORD);
+  a.setKey(OPENALEX, "sk-openalex-secret");
+  a.setSetting(
+    "glossa-agent-config-v1:C%3A%5Ca",
+    agentConfig("big-model", {
+      customHeaders: "X-Team: header-secret",
+      permissionMode: "auto",
+      skillIds: ["only-here"],
+    }),
+  );
+  a.setSetting(
+    "glossa-embedding-v1",
+    JSON.stringify({ endpoint: "https://emb.example/v1", model: "e1" }),
+  );
+  const first = await a.sync(SECRETS);
+  assert.deepEqual(first.secrets, { pushed: 3, pulled: 0, skipped: 0 });
+
+  const rows = db.prepare("SELECT key, value, encrypted FROM kv_entries").all();
+  const dump = JSON.stringify(rows);
+  for (const text of ["openalex", OPENALEX, "header-secret", "llm.example", "emb.example"]) {
+    assert.equal(dump.includes(text), false, text);
+  }
+
+  // B has a project without a model and one the user already set up.
+  const b = await device(OWNER_TOKEN, PASSWORD);
+  b.setSetting("glossa-agent-config-v1:%2Fempty", agentConfig(""));
+  await tick();
+  const pulled = await b.sync(SECRETS);
+  assert.deepEqual(pulled.secrets, { pushed: 0, pulled: 3, skipped: 0 });
+  assert.equal(b.getKey(OPENALEX), "sk-openalex-secret");
+  assert.equal(JSON.parse(b.getSetting("glossa-embedding-v1")).model, "e1");
+  for (const key of ["glossa-agent-config-v1:", "glossa-agent-config-v1:%2Fempty"]) {
+    const config = JSON.parse(b.getSetting(key));
+    assert.equal(config.model, "big-model");
+    assert.equal(config.customHeaders, "X-Team: header-secret");
+    assert.equal(config.permissionMode, "ask");
+    assert.deepEqual(config.skillIds, []);
+  }
+  for (const side of [a, b]) {
+    assert.deepEqual((await side.sync(SECRETS)).secrets, { pushed: 0, pulled: 0, skipped: 0 });
+  }
+
+  // A project that has its own model keeps it.
+  b.setSetting("glossa-agent-config-v1:%2Fempty", agentConfig("own-model"));
+  await tick();
+  a.setSetting("glossa-agent-config-v1:C%3A%5Ca", agentConfig("bigger-model"));
+  await a.sync(SECRETS);
+  await b.sync(SECRETS);
+  assert.equal(JSON.parse(b.getSetting("glossa-agent-config-v1:%2Fempty")).model, "own-model");
+
+  // Changes and deletions travel both ways.
+  b.setKey(OPENALEX, "sk-rotated");
+  b.setKey(ZOTERO, "zotero-key");
+  await b.sync(SECRETS);
+  await a.sync(SECRETS);
+  assert.equal(a.getKey(OPENALEX), "sk-rotated");
+  assert.equal(a.getKey(ZOTERO), "zotero-key");
+  a.deleteKey(ZOTERO);
+  await a.sync(SECRETS);
+  await b.sync(SECRETS);
+  assert.equal(b.getKey(ZOTERO), null);
+  assert.equal(b.getKey(OPENALEX), "sk-rotated");
+});
+
+test("API keys stay on the device without a password, and when switched off", async () => {
+  const { db } = freshServer();
+  const count = () =>
+    db.prepare("SELECT COUNT(*) AS n FROM kv_entries WHERE key LIKE 'glossa-secret-%'").get().n;
+  const plain = await device(OWNER_TOKEN);
+  plain.setKey(OPENALEX, "sk-1");
+  const res = await plain.sync(SECRETS);
+  assert.equal(res.secrets.passwordRequired, true);
+  assert.equal(count(), 0);
+
+  const off = await device(OWNER_TOKEN, PASSWORD);
+  off.setKey(OPENALEX, "sk-1");
+  assert.equal((await off.sync({ syncProject: false })).secrets, null);
+  assert.equal(count(), 0);
+  assert.equal(off.getKey(OPENALEX), "sk-1");
+});
+
+test("the sync token and password are never uploaded", async () => {
+  const { db } = freshServer();
+  const a = await device(OWNER_TOKEN, PASSWORD);
+  a.setSetting(
+    "glossa-cloud-sync-v1",
+    JSON.stringify({ mode: "self-hosted", workerUrl: "https://Other.example/" }),
+  );
+  for (const url of [URL_BASE, "https://sync.wik.im", "https://other.example"]) {
+    a.setKey(credentialAccount("cloud-sync-token", url), "token");
+    a.setKey(credentialAccount("cloud-sync-passphrase", url), "password");
+  }
+  assert.equal((await a.sync(SECRETS)).secrets.pushed, 0);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS n FROM kv_entries WHERE key LIKE 'glossa-secret-%'").get().n,
+    0,
+  );
+  // The same value is asserted in agent_credentials.rs.
+  assert.equal(
+    credentialAccount("cloud-sync-passphrase", "https://sync.wik.im"),
+    "abeaa6755e6089a205ff7b99e98c83547a71fbfb62b0b24c08f4d11e8b95b27d",
+  );
+});
+
+test("a key entered later wins when both devices already had one", async () => {
+  freshServer();
+  const a = await device(OWNER_TOKEN, PASSWORD);
+  const b = await device(OWNER_TOKEN, PASSWORD);
+  a.setKey(OPENALEX, "old");
+  a.setKey(ZOTERO, "older");
+  await tick();
+  b.setKey(OPENALEX, "new");
+  await a.sync(SECRETS);
+  await b.sync(SECRETS);
+  await a.sync(SECRETS);
+  assert.equal(a.getKey(OPENALEX), "new");
+  assert.equal(b.getKey(OPENALEX), "new");
+  assert.equal(b.getKey(ZOTERO), "older");
+});
+
+test("a server cannot swap, forge or delete keys", async () => {
+  const { db } = freshServer();
+  const a = await device(OWNER_TOKEN, PASSWORD);
+  a.setKey(OPENALEX, "sk-openalex");
+  a.setKey(ZOTERO, "sk-zotero");
+  await a.sync(SECRETS);
+  const rows = db
+    .prepare("SELECT key, value FROM kv_entries WHERE key LIKE 'glossa-secret-%' ORDER BY key")
+    .all();
+  assert.equal(rows.length, 2);
+  const write = db.prepare(
+    "UPDATE kv_entries SET value = ?, encrypted = ?, deleted = ?, updated_at = ? WHERE key = ?",
+  );
+  const later = Date.now() + 60_000;
+
+  write.run(rows[1].value, 1, 0, later, rows[0].key);
+  write.run(rows[0].value, 1, 0, later, rows[1].key);
+  const b = await device(OWNER_TOKEN, PASSWORD);
+  const swapped = await b.sync(SECRETS);
+  assert.deepEqual(swapped.secrets, { pushed: 0, pulled: 0, skipped: 2 });
+  assert.equal(b.getKey(OPENALEX), null);
+
+  write.run(
+    JSON.stringify({ id: `credential:${OPENALEX}`, value: "evil" }),
+    0,
+    0,
+    later,
+    rows[0].key,
+  );
+  write.run(null, 0, 1, later, rows[1].key);
+  await a.sync(SECRETS);
+  assert.equal(a.getKey(OPENALEX), "sk-openalex");
+  assert.equal(a.getKey(ZOTERO), "sk-zotero");
+});
+
+test("keys arrive on a device that synced with an older app version in between", async () => {
+  freshServer();
+  const a = await device(OWNER_TOKEN, PASSWORD);
+  const b = await device(OWNER_TOKEN, PASSWORD);
+  a.setKey(OPENALEX, "sk-1");
+  a.setSetting("theme", "nord");
+  await a.sync(SECRETS);
+  await b.sync({ syncProject: false }); // like a version that ignores the keys
+  assert.equal(b.getKey(OPENALEX), null);
+  await b.sync(SECRETS);
+  assert.equal(b.getKey(OPENALEX), "sk-1");
+});
+
+test("after the cloud data was cleared, devices upload again and keep receiving changes", async () => {
+  const { db } = freshServer();
+  const a = await device(OWNER_TOKEN, PASSWORD);
+  const b = await device(OWNER_TOKEN, PASSWORD);
+  a.setKey(OPENALEX, "sk-1");
+  a.setSetting("theme", "nord");
+  a.setSetting("glossa-locale", "zh");
+  await a.write("main.tex", "text");
+  await a.sync({ syncSecrets: true });
+  await b.sync(SECRETS);
+
+  db.exec("DELETE FROM kv_entries"); // the portal's "clear settings"
+  a.setSetting("theme", "dracula");
+  const again = await a.sync({ syncSecrets: true });
+  assert.equal(again.settings.pushed, 2);
+  assert.equal(again.secrets.pushed, 1);
+  assert.equal(a.getKey(OPENALEX), "sk-1");
+  await b.sync(SECRETS);
+  assert.equal(b.getSetting("theme"), "dracula");
+  assert.equal(b.getSetting("glossa-locale"), "zh");
+
+  const c = await device(OWNER_TOKEN, PASSWORD);
+  await a.shareProjectId(c);
+  const fresh = await c.sync({ syncSecrets: true });
+  assert.equal(fresh.settings.skipped, 0);
+  assert.equal(c.getKey(OPENALEX), "sk-1");
+  assert.equal(await c.read("main.tex"), "text");
+});
+
+test("setting a password later replaces the readable copies in the cloud", async () => {
+  const { db } = freshServer();
+  const memory = "glossa-agent-memory-global-v1";
+  const plain = await device(OWNER_TOKEN);
+  plain.setSetting(memory, "readable notes");
+  await plain.sync({ syncProject: false });
+  const a = await device(OWNER_TOKEN, PASSWORD);
+  await a.sync(SECRETS); // receives the entry
+  await a.sync(SECRETS); // and encrypts it
+  const row = db.prepare("SELECT value, encrypted FROM kv_entries WHERE key = ?").get(memory);
+  assert.equal(row.encrypted, 1);
+  assert.equal(row.value.includes("readable notes"), false);
+  assert.equal((await a.sync(SECRETS)).settings.pushed, 0);
+});
+
+test("a device whose clock is slow can still change a synced key", async () => {
+  const { db } = freshServer();
+  const a = await device(OWNER_TOKEN, PASSWORD);
+  a.setKey(OPENALEX, "first");
+  await a.sync(SECRETS);
+  db.prepare("UPDATE kv_entries SET updated_at = ?").run(Date.now() + 3_600_000);
+  a.setKey(OPENALEX, "second");
+  await a.sync(SECRETS);
+  assert.equal(a.getKey(OPENALEX), "second");
+  const b = await device(OWNER_TOKEN, PASSWORD);
+  await b.sync(SECRETS);
+  assert.equal(b.getKey(OPENALEX), "second");
 });
